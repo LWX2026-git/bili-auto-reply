@@ -1,9 +1,13 @@
-#pragma once
+﻿#pragma once
 // bf_bili —— B 站接口封装（WinHTTP 走 bf_net，不依赖第三方）
-#ifdef BF_BILI_EXPORTS
-#define BILI_API extern "C" __declspec(dllexport)
+#if defined(_WIN32)
+  #ifdef BF_BILI_EXPORTS
+    #define BILI_API extern "C" __declspec(dllexport)
+  #else
+    #define BILI_API extern "C" __declspec(dllimport)
+  #endif
 #else
-#define BILI_API extern "C" __declspec(dllimport)
+  #define BILI_API extern "C" __attribute__((visibility("default")))
 #endif
 
 // 初始化（传入数据目录），会加载已保存的 Cookie

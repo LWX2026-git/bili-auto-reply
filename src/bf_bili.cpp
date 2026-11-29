@@ -1,8 +1,8 @@
-#define BF_BILI_EXPORTS
+﻿#define BF_BILI_EXPORTS
 #include "bf_bili.h"
 #include "bf_net.h"
 
-#include <windows.h>
+#include "bf_win32_posix.h"
 #include <string>
 #include <vector>
 #include <map>
@@ -807,7 +807,7 @@ static string U8TruncLocal(const string& s, int maxChars) {
 }
 
 // 发一条图文动态（纯文字）。text 超过 2000 字会被截断，B 站上限就是 2000。
-extern "C" __declspec(dllexport) char* bf_bili_publish_dynamic(const char* text) {
+BILI_API char* bf_bili_publish_dynamic(const char* text) {
     std::lock_guard<std::mutex> lk(g_mtx);
     json out;
     string t = text ? text : "";
@@ -872,7 +872,7 @@ extern "C" __declspec(dllexport) char* bf_bili_publish_dynamic(const char* text)
 
 // ---------------------------------------------------------------- 初始化
 
-extern "C" __declspec(dllexport) char* bf_bili_init(const char* dataDir) {
+BILI_API char* bf_bili_init(const char* dataDir) {
     std::lock_guard<std::mutex> lk(g_mtx);
     g_dataDir = dataDir ? dataDir : "";
     LoadCookie();

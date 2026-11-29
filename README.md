@@ -4,7 +4,7 @@
 
 界面是深色主题的 Qt6 桌面程序，开箱即用。
 
-![版本](https://img.shields.io/badge/version-0.1.0-4cc9f0)
+![版本](https://img.shields.io/badge/version-0.1.1-4cc9f0)
 ![协议](https://img.shields.io/badge/license-MIT-green)
 
 ---
@@ -20,6 +20,7 @@
 - **更新日志** — 版本变更时自动发动态说明改了什么
 - **维护公告** — 手动一键发「正在维护」的公告
 - **托盘常驻** — 关窗口不退出，缩到托盘继续跑
+- **服务器部署** — 一键把自动回复搬到 Linux 服务器，关掉电脑也 7×24 挂着；本地能远程看状态、日志、记忆
 
 ---
 
@@ -31,6 +32,7 @@
 |---|---|
 | `BigFishAutoReply-Setup-x.y.z.exe` | **推荐**。安装包，带环境自检，缺 OpenSSH 会自动装 |
 | `BigFishAutoReply-x.y.z-portable.zip` | 免安装版，解压就能跑 |
+| `BigFishAutoReply-x.y.z-linux.tar.gz` | 服务器版，Linux 守护进程 + 全部依赖库 |
 | `Source code (zip)` | 对应版本的源码 |
 
 ---
@@ -101,6 +103,72 @@ data/
 | 记忆轮数 | 8 轮 | 每次给 AI 喂多少轮历史对话 |
 | 只生成不发送 | 关 | 调试用，只生成不真发 |
 | 开机自启 | 关 | 写注册表 Run 项 |
+
+---
+
+## 搬到服务器上跑
+
+想让自动回复 7×24 不停，关掉电脑也在，就把它搬到一台 Linux 服务器上。
+
+### 怎么弄
+
+1. 界面上进「服务器」页 → **① 连接**
+2. 填 `user@你的服务器IP`（也可以填 `~/.ssh/config` 里的别名），SSH 端口默认 22
+3. 私钥留空就用默认的 `~/.ssh/id_ed25519` 或 `id_rsa`
+4. 点「测试连接并建立隧道」
+
+连上之后 **② 部署** 页点「开始部署」，程序会自己做完这些事：
+
+- 检查服务器环境（编译器、libcurl、包管理器、权限、磁盘）
+- 把 Linux 版传上去
+- 解压到 `/opt/bigfish`，生成默认配置
+- 有 systemd 就注册成开机自启服务
+
+然后在 **③ 运行** 页点「切到服务器跑」。它会先停掉本机引擎，再启动服务器的 —— 两边同时跑会给同一个粉丝回两遍消息。
+
+### 远程看数据
+
+「④ 数据」页能直接看服务器上的日志和聊天记忆，双击某个人就能看他的完整记录。也能把配置和记忆在两个方向同步。
+
+**两边都改过同一个人时，程序会停下来问你要保留哪份，不会静默覆盖。**
+
+### 安全说明
+
+- 隧道模式下**不需要在服务器防火墙上开任何端口**，只要 SSH 能连上就行
+- 远程 API 支持 Bearer 令牌，`/api/config` 返回时 API 密钥会自动打码
+- 关掉本程序隧道会自动断开，服务器上的服务继续跑
+
+### 手动部署（不用界面）
+
+```bash
+# 服务器上先装依赖
+sudo apt install build-essential libcurl4-openssl-dev
+
+# 源码目录里编译
+make
+
+# 装到 /usr/local
+sudo make install
+
+# 跑起来
+bfd --data /opt/bigfish/data --port 8080
+```
+
+守护进程的 HTTP 接口：
+
+| 接口 | 说明 |
+|---|---|
+| `GET /api/health` | 存活检查，不需要令牌 |
+| `GET /api/status` | 引擎状态 + 账号信息 |
+| `GET /api/stats` | 统计数据 |
+| `GET /api/logs?n=200` | 日志尾部 |
+| `GET /api/memory` | 记忆列表 |
+| `GET /api/memory/<key>` | 某个人的记忆原文 |
+| `GET /api/config` | 配置（密钥打码） |
+| `POST /api/engine/start` | 启动引擎 |
+| `POST /api/engine/stop` | 停止引擎 |
+| `POST /api/engine/tick` | 手动跑一轮 |
+| `POST /api/config` | 改配置 |
 
 ---
 

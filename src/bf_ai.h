@@ -1,9 +1,13 @@
-#pragma once
+﻿#pragma once
 // bf_ai —— zai（智谱 glm）对话封装
-#ifdef BF_AI_EXPORTS
-#define AI_API extern "C" __declspec(dllexport)
+#if defined(_WIN32)
+  #ifdef BF_AI_EXPORTS
+    #define AI_API extern "C" __declspec(dllexport)
+  #else
+    #define AI_API extern "C" __declspec(dllimport)
+  #endif
 #else
-#define AI_API extern "C" __declspec(dllimport)
+  #define AI_API extern "C" __attribute__((visibility("default")))
 #endif
 
 // optsJson: {apiKey, baseUrl, model, temperature, maxTokens}

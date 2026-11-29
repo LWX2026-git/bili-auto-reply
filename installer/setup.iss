@@ -13,7 +13,7 @@
 
 #define AppName        "BigFish Auto Reply"
 #define AppNameCN      "大肥鱼消息自动回复"
-#define AppVersion     "0.1.0"
+#define AppVersion     "0.1.1"
 #define AppPublisher   "刘文轩"
 #define AppExeName     "BigFishReply.exe"
 #define AppId          "{{8F3A2C71-4D5E-4B9A-9C21-7E6B5A1D3F08}"

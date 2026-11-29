@@ -4,7 +4,7 @@
 #include "bf_bili.h"
 #include "bf_ai.h"
 
-#include <windows.h>
+#include "bf_win32_posix.h"
 #include <string>
 #include <vector>
 #include <set>
@@ -233,20 +233,45 @@ static int U8Count(const string& s) {
 static string PolishReply(const string& in, const json& cfg, int maxLen, json& info) {
     // AI 返回的字节不一定合法（尤其流式截断时），先洗一遍再动剪刀
     string t = SanitizeUtf8(in);
-    // 去掉常见包装
+    // 去掉常见包装。
+    // 注意：中文引号是 3 字节 UTF-8，不能写成 '“' 这种字符字面量
+    // （那会被压成 int，和 char 比较永远不等），必须按字节串比。
     auto trimQuotes = [](string& s) {
-        while (!s.empty() && (s.front() == '"' || s.front() == '\'' ||
-                              s.front() == '“' || s.front() == '「')) s.erase(s.begin());
-        while (!s.empty() && (s.back() == '"' || s.back() == '\'' ||
-                              s.back() == '”' || s.back() == '」')) s.pop_back();
+        static const char* kFront[] = {"\"", "\'", "\xE2\x80\x9C", "\xE3\x80\x8C"};
+        static const char* kBack[]  = {"\"", "\'", "\xE2\x80\x9D", "\xE3\x80\x8D"};
+        for (;;) {
+            bool hit = false;
+            for (const char* q : kFront) {
+                size_t n = strlen(q);
+                if (s.size() >= n && s.compare(0, n, q) == 0) {
+                    s.erase(0, n);
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) break;
+        }
+        for (;;) {
+            bool hit = false;
+            for (const char* q : kBack) {
+                size_t n = strlen(q);
+                if (s.size() >= n && s.compare(s.size() - n, n, q) == 0) {
+                    s.erase(s.size() - n, n);
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) break;
+        }
         while (!s.empty() && (s.front() == ' ' || s.front() == '\n')) s.erase(s.begin());
         while (!s.empty() && (s.back() == ' ' || s.back() == '\n')) s.pop_back();
     };
     trimQuotes(t);
 
     // 去掉 AI 自己加的「鲸鱼娘：」这类前缀
-    size_t colon = t.find('：');
-    if (colon != string::npos && colon <= 6) {
+    // 全角冒号 U+FF1A 是 3 字节
+    size_t colon = t.find("\xEF\xBC\x9A");
+    if (colon != string::npos && colon <= 18) {
         string head = t.substr(0, colon);
         if (head.find("鲸") != string::npos || head.find("我") != string::npos ||
             head.find("回复") != string::npos) t = t.substr(colon + 3);
@@ -256,7 +281,9 @@ static string PolishReply(const string& in, const json& cfg, int maxLen, json& i
         size_t at = t.find('@');
         if (at == string::npos) break;
         size_t e = at + 1;
-        while (e < t.size() && !isspace((unsigned char)t[e]) && t[e] != ':' && t[e] != '，') ++e;
+        // 全角逗号 U+FF0C 是 3 字节
+        while (e < t.size() && !isspace((unsigned char)t[e]) && t[e] != ':' &&
+               !(e + 3 <= t.size() && t.compare(e, 3, "\xEF\xBC\x8C") == 0)) ++e;
         t.erase(at, e - at);
     }
     trimQuotes(t);

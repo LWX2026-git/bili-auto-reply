@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.21)
-project(BigFishReplyQt VERSION 0.1.0 LANGUAGES CXX)
+project(BigFishReplyQt VERSION 0.1.1 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -34,6 +34,9 @@ add_executable(BigFishReplyQt WIN32
     Pages_Settings.cpp
     Pages_Misc.cpp
     Pages_Post.cpp
+    Pages_Server.cpp
+    RemoteClient.cpp
+    SshRunner.cpp
     ${BF_ROOT}/qrcodegen.cpp
     # 头文件也要列进来：AUTOMOC 只扫源文件列表里的头文件，
     # 漏了 Pages.h 就会缺 BasePage 的 staticMetaObject 和 toast 信号
@@ -42,6 +45,9 @@ add_executable(BigFishReplyQt WIN32
     Bridge.h
     Theme.h
     Pages.h
+    Pages_Server.h
+    RemoteClient.h
+    SshRunner.h
 )
 
 target_include_directories(BigFishReplyQt PRIVATE

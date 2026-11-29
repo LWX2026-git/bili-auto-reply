@@ -1,4 +1,4 @@
-// bf_report —— 日报 / 更新日志 / 维护公告
+﻿// bf_report —— 日报 / 更新日志 / 维护公告
 // 依赖 bf_core（配置/统计/日志/记忆）、bf_ai（文案生成）、bf_bili（发布动态）
 #define BF_REPORT_EXPORTS
 #include "bf_report.h"
@@ -18,7 +18,7 @@
 #include <sstream>
 #include <cstdio>
 #include <cstring>
-#include <windows.h>
+#include "bf_win32_posix.h"
 
 using json = nlohmann::json;
 using std::string;
@@ -277,11 +277,13 @@ static void CollectFromMemory(DailyFacts& f) {
             if (st == string::npos) continue;
             body = body.substr(st);
 
-            size_t colon = body.find('：');
+            // 全角冒号 U+FF1A，3 字节 UTF-8。不能用 '：' 字符字面量，
+            // 那会被压成 int，和 string::find 的语义不符。
+            size_t colon = body.find("\xEF\xBC\x9A");
             if (colon == string::npos) continue;
 
             string who = body.substr(0, colon);
-            string text = body.substr(colon + 3);   // '：' 是 3 字节
+            string text = body.substr(colon + 3);   // 全角冒号占 3 字节
             if (who.empty() || text.empty()) continue;
 
             // 跳过我自己说的话，只要对方的原话
@@ -434,7 +436,7 @@ static string BuildDailyPrompt(const DailyFacts& f, const json& cfg) {
     return SanitizeUtf8(os.str());
 }
 
-extern "C" __declspec(dllexport) char* bf_report_build_daily() {
+REPORT_API char* bf_report_build_daily() {
     std::lock_guard<std::mutex> lk(g_mtx);
     json out;
     try {
@@ -500,7 +502,7 @@ extern "C" __declspec(dllexport) char* bf_report_build_daily() {
     return Dup(DumpSafe(out));
 }
 
-extern "C" __declspec(dllexport) char* bf_report_publish_daily(int force) {
+REPORT_API char* bf_report_publish_daily(int force) {
     json out;
     json cfg = Cfg();
     string today = TodayKey();
@@ -604,7 +606,7 @@ static string BuildChangelogPrompt(const std::vector<string>& changes, long long
     return os.str();
 }
 
-extern "C" __declspec(dllexport) char* bf_report_build_changelog(const char* changesJson,
+REPORT_API char* bf_report_build_changelog(const char* changesJson,
                                                                  long long tokenUsed) {
     std::lock_guard<std::mutex> lk(g_mtx);
     json out;
@@ -639,7 +641,7 @@ extern "C" __declspec(dllexport) char* bf_report_build_changelog(const char* cha
 
 // ---------------------------------------------------------------- 通用发布 / 公告
 
-extern "C" __declspec(dllexport) char* bf_report_publish_text(const char* text) {
+REPORT_API char* bf_report_publish_text(const char* text) {
     json out;
     string t = text ? text : "";
     if (t.empty()) {
@@ -673,7 +675,7 @@ static string MaintenanceText() {
            "这里是 " + SelfName();
 }
 
-extern "C" __declspec(dllexport) char* bf_report_publish_maintenance() {
+REPORT_API char* bf_report_publish_maintenance() {
     Log("INFO", "发布维护公告");
     string t = MaintenanceText();
     return bf_report_publish_text(t.c_str());
@@ -681,7 +683,7 @@ extern "C" __declspec(dllexport) char* bf_report_publish_maintenance() {
 
 // ---------------------------------------------------------------- 版本变更
 
-extern "C" __declspec(dllexport) char* bf_report_check_version(const char* version) {
+REPORT_API char* bf_report_check_version(const char* version) {
     json out;
     string v = version ? version : "";
     json st = LoadState();
@@ -700,7 +702,7 @@ extern "C" __declspec(dllexport) char* bf_report_check_version(const char* versi
 
 // ---------------------------------------------------------------- 状态
 
-extern "C" __declspec(dllexport) char* bf_report_status() {
+REPORT_API char* bf_report_status() {
     json out;
     json st = LoadState();
     string today = TodayKey();
@@ -766,19 +768,19 @@ static void SchedulerLoop() {
     Log("INFO", "日报定时器已停止");
 }
 
-extern "C" __declspec(dllexport) void bf_report_start_scheduler() {
+REPORT_API void bf_report_start_scheduler() {
     if (g_schedRun.exchange(true)) return;
     g_schedThread = std::thread(SchedulerLoop);
 }
 
-extern "C" __declspec(dllexport) void bf_report_stop_scheduler() {
+REPORT_API void bf_report_stop_scheduler() {
     if (!g_schedRun.exchange(false)) return;
     if (g_schedThread.joinable()) g_schedThread.join();
 }
 
 // ---------------------------------------------------------------- 初始化
 
-extern "C" __declspec(dllexport) char* bf_report_init(const char* dataDir) {
+REPORT_API char* bf_report_init(const char* dataDir) {
     std::lock_guard<std::mutex> lk(g_mtx);
     g_dataDir = dataDir ? dataDir : "";
     json out;
@@ -787,6 +789,6 @@ extern "C" __declspec(dllexport) char* bf_report_init(const char* dataDir) {
     return Dup(DumpSafe(out));
 }
 
-extern "C" __declspec(dllexport) void bf_report_free(char* p) {
+REPORT_API void bf_report_free(char* p) {
     if (p) free(p);
 }

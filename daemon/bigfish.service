@@ -1,0 +1,38 @@
+[Unit]
+Description=Bilibili Auto Reply Daemon
+Documentation=https://gitee.com/lwx_222/bili-auto-reply
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=root
+WorkingDirectory=/opt/bigfish
+Environment=LD_LIBRARY_PATH=/opt/bigfish/lib
+
+# 只监听本机，外部通过 SSH 隧道或反向代理访问
+ExecStart=/opt/bigfish/bin/bfd \
+    --data /opt/bigfish/data \
+    --port 8080 \
+    --bind 127.0.0.1
+
+Restart=always
+RestartSec=5
+# 不要无限重启：连续失败 10 次就停，避免刷日志
+StartLimitBurst=10
+StartLimitIntervalSec=300
+
+# 日志进 journald
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=bfd
+
+# 基本加固
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectHome=read-only
+ReadWritePaths=/opt/bigfish/data
+
+[Install]
+WantedBy=multi-user.target

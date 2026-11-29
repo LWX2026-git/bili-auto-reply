@@ -1,8 +1,10 @@
 #define BF_CORE_EXPORTS
 #include "bf_core.h"
 
-#include <windows.h>
+#include "bf_win32_posix.h"
+#ifdef _WIN32
 #include <shlobj.h>
+#endif
 #include <string>
 #include <vector>
 #include <map>
@@ -17,8 +19,10 @@
 
 #include "json.hpp"
 
+#ifdef _WIN32
 #pragma comment(lib, "shell32.lib")
 #pragma comment(lib, "advapi32.lib")
+#endif
 
 using nlohmann::json;
 using std::string;
@@ -121,16 +125,18 @@ static bool AppendFileU8(const string& path, const string& data) {
 static string NowStamp() {
     SYSTEMTIME st;
     GetLocalTime(&st);
-    char buf[32];
-    snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d:%02d",
-             st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond);
+    char buf[64];
+    snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u:%02u",
+             (unsigned)st.wYear, (unsigned)st.wMonth, (unsigned)st.wDay,
+             (unsigned)st.wHour, (unsigned)st.wMinute, (unsigned)st.wSecond);
     return buf;
 }
 static string TodayKey() {
     SYSTEMTIME st;
     GetLocalTime(&st);
-    char buf[16];
-    snprintf(buf, sizeof(buf), "%04d-%02d-%02d", st.wYear, st.wMonth, st.wDay);
+    char buf[32];   // 留够余量，避免编译器按最坏情况报截断
+    snprintf(buf, sizeof(buf), "%04u-%02u-%02u",
+             (unsigned)st.wYear, (unsigned)st.wMonth, (unsigned)st.wDay);
     return buf;
 }
 static string NowISO() {
@@ -237,6 +243,18 @@ static json DefaultConfig() {
     c["ignoreKeywords"]    = json::array();   // 命中就不回
     c["whitelistOnly"]     = false;
     c["whitelistUsers"]    = json::array();
+
+    // 服务器部署（GUI「服务器」页用）。这些只是连接参数，
+    // 不含任何密钥 —— API 令牌单独存在 sensitive 里，不进 config.json。
+    c["serverHost"]        = "";              // user@host 或 ssh 别名
+    c["serverSshPort"]     = 22;
+    c["serverIdentity"]    = "";              // 私钥路径，空 = 用默认
+    c["serverLocalPort"]   = 18080;           // 本机隧道端口
+    c["serverRemotePort"]  = 8080;            // 服务器上 bfd 端口
+    c["serverInstallDir"]  = "/opt/bigfish";
+    c["serverEnabled"]     = false;           // 是否已切到服务器跑
+    c["serverAutoSync"]    = true;            // 每天自动同步一次
+    c["serverSyncHour"]    = 23;              // 同步时间（0-23）
 
     c["systemPrompt"] =
         "你是住在 DeepSeek 数据海洋里的「鲸鱼娘·大肥鱼」——一条傲娇但很甜、聪明又懒的小鲸鱼娘，"
@@ -486,25 +504,6 @@ char* bf_core_log_files() {
 }
 
 // ---------------------------------------------------------------- 敏感词
-
-static bool IsSensitive(const string& w) {
-    if (w.empty()) return false;
-    for (auto& s : g_sensitive) {
-        if (s.empty()) continue;
-        // 英文不区分大小写
-        string hay = w, needle = s;
-        bool ascii = true;
-        for (unsigned char c : s) if (c >= 0x80) { ascii = false; break; }
-        if (ascii) {
-            std::transform(hay.begin(), hay.end(), hay.begin(),
-                           [](unsigned char c) { return (char)tolower(c); });
-            std::transform(needle.begin(), needle.end(), needle.begin(),
-                           [](unsigned char c) { return (char)tolower(c); });
-        }
-        if (hay.find(needle) != string::npos) return true;
-    }
-    return false;
-}
 
 // 正则式敏感模式：手机号、长数字串、URL、QQ 号
 static string StripPatterns(string t, json& removed) {
@@ -789,17 +788,12 @@ char* bf_core_memory_list() {
     HANDLE h = FindFirstFileW(pattern.c_str(), &fd);
     if (h != INVALID_HANDLE_VALUE) {
         do {
-            ULARGE_INTEGER sz;
-            sz.LowPart = fd.nFileSizeLow;
-            sz.HighPart = fd.nFileSizeHigh;
-            ULARGE_INTEGER ft;
-            ft.LowPart = fd.ftLastWriteTime.dwLowDateTime;
-            ft.HighPart = fd.ftLastWriteTime.dwHighDateTime;
             SYSTEMTIME st;
             FileTimeToSystemTime(&fd.ftLastWriteTime, &st);
             char buf[40];
-            snprintf(buf, sizeof(buf), "%04d-%02d-%02d %02d:%02d",
-                     st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute);
+            snprintf(buf, sizeof(buf), "%04u-%02u-%02u %02u:%02u",
+                     (unsigned)st.wYear, (unsigned)st.wMonth, (unsigned)st.wDay,
+                     (unsigned)st.wHour, (unsigned)st.wMinute);
             json f;
             f["name"] = WToU8(fd.cFileName);
             f["key"] = WToU8(fd.cFileName);
@@ -807,7 +801,7 @@ char* bf_core_memory_list() {
             size_t dot = n.rfind(".md");
             if (dot != string::npos) n = n.substr(0, dot);
             f["key"] = n;
-            f["size"] = (unsigned long long)sz.QuadPart;
+            f["size"] = ((unsigned long long)fd.nFileSizeHigh << 32) | fd.nFileSizeLow;
             f["mtime"] = buf;
             out.push_back(f);
         } while (FindNextFileW(h, &fd));

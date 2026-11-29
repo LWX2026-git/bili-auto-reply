@@ -17,12 +17,12 @@ BEGIN
         BEGIN
             VALUE "CompanyName",      "bigfish"
             VALUE "FileDescription",  "Bilibili Auto Reply"
-            VALUE "FileVersion",      "0.1.0.0"
+            VALUE "FileVersion",      "0.1.1.0"
             VALUE "InternalName",     "BigFishReply"
             VALUE "LegalCopyright",   "MIT License"
             VALUE "OriginalFilename", "BigFishReply.exe"
             VALUE "ProductName",      "BigFish Auto Reply"
-            VALUE "ProductVersion",   "0.1.0.0"
+            VALUE "ProductVersion",   "0.1.1.0"
         END
     END
     BLOCK "VarFileInfo"

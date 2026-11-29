@@ -1,9 +1,13 @@
-#pragma once
+﻿#pragma once
 // bf_engine —— 自动回复调度引擎（工作线程）
-#ifdef BF_ENGINE_EXPORTS
-#define ENGINE_API extern "C" __declspec(dllexport)
+#if defined(_WIN32)
+  #ifdef BF_ENGINE_EXPORTS
+    #define ENGINE_API extern "C" __declspec(dllexport)
+  #else
+    #define ENGINE_API extern "C" __declspec(dllimport)
+  #endif
 #else
-#define ENGINE_API extern "C" __declspec(dllimport)
+  #define ENGINE_API extern "C" __attribute__((visibility("default")))
 #endif
 
 // 日志回调：level = INFO / WARN / ERROR / SEND / SKIP / AI

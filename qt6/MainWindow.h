@@ -13,6 +13,7 @@ class QSystemTrayIcon;
 class QMenu;
 class BasePage;
 class OverviewPage;
+class ServerPage;
 class SettingsPage;
 class MemoryPage;
 class SensitivePage;
@@ -57,6 +58,7 @@ private:
     QList<BasePage*> m_pages;
 
     OverviewPage* m_overview = nullptr;
+    ServerPage*   m_server = nullptr;
     SettingsPage* m_settings = nullptr;
     MemoryPage*   m_memory = nullptr;
     SensitivePage* m_sensitive = nullptr;

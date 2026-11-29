@@ -1,9 +1,13 @@
-#pragma once
+﻿#pragma once
 // bf_core —— 配置 / 日志 / 记忆 / 敏感词 / 统计
-#ifdef BF_CORE_EXPORTS
-#define CORE_API extern "C" __declspec(dllexport)
+#if defined(_WIN32)
+  #ifdef BF_CORE_EXPORTS
+    #define CORE_API extern "C" __declspec(dllexport)
+  #else
+    #define CORE_API extern "C" __declspec(dllimport)
+  #endif
 #else
-#define CORE_API extern "C" __declspec(dllimport)
+  #define CORE_API extern "C" __attribute__((visibility("default")))
 #endif
 
 CORE_API char* bf_core_init(const char* dataDir);

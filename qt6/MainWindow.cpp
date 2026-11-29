@@ -1,5 +1,6 @@
 #include "MainWindow.h"
 #include "Pages.h"
+#include "Pages_Server.h"
 #include "Bridge.h"
 #include "Theme.h"
 
@@ -148,13 +149,14 @@ void MainWindow::buildUi() {
 
     m_stack = new QStackedWidget;
     m_overview = new OverviewPage;
+    m_server   = new ServerPage;
     m_settings = new SettingsPage;
     m_memory   = new MemoryPage;
     m_sensitive= new SensitivePage;
     m_log      = new LogPage;
     m_post     = new PostPage;
 
-    m_pages = {m_overview, m_settings, m_memory, m_sensitive, m_log, m_post};
+    m_pages = {m_overview, m_server, m_settings, m_memory, m_sensitive, m_log, m_post};
     for (auto* p : m_pages) {
         m_stack->addWidget(p);
         connect(p, &BasePage::toast, this, &MainWindow::showToast);
@@ -232,6 +234,7 @@ void MainWindow::buildSideBar(QWidget* bar) {
 
     const QStringList names = {
         QStringLiteral("概览"),
+        QStringLiteral("服务器"),
         QStringLiteral("设置"),
         QStringLiteral("记忆"),
         QStringLiteral("敏感词"),

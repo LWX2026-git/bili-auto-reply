@@ -1,10 +1,14 @@
-#pragma once
+﻿#pragma once
 // bf_report —— 日报 / 更新日志 / 维护公告
 // 依赖 bf_core（配置、统计、日志、记忆）与 bf_ai（文案生成）
-#ifdef BF_REPORT_EXPORTS
-#define REPORT_API extern "C" __declspec(dllexport)
+#if defined(_WIN32)
+  #ifdef BF_REPORT_EXPORTS
+    #define REPORT_API extern "C" __declspec(dllexport)
+  #else
+    #define REPORT_API extern "C" __declspec(dllimport)
+  #endif
 #else
-#define REPORT_API extern "C" __declspec(dllimport)
+  #define REPORT_API extern "C" __attribute__((visibility("default")))
 #endif
 
 // 初始化，传入数据目录
