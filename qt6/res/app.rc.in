@@ -1,0 +1,32 @@
+// Windows 资源段：把图标嵌进 exe，资源管理器里才显示自定义图标
+// @APP_ICON@ 由 CMake 的 configure_file 替换成绝对路径（用 / 分隔，rc 也认）
+IDI_ICON1 ICON "@APP_ICON@"
+
+1 VERSIONINFO
+FILEVERSION     0,1,0,0
+PRODUCTVERSION  0,1,0,0
+FILEFLAGSMASK   0x3fL
+FILEFLAGS       0x0L
+FILEOS          0x40004L
+FILETYPE        0x1L
+FILESUBTYPE     0x0L
+BEGIN
+    BLOCK "StringFileInfo"
+    BEGIN
+        BLOCK "080404b0"
+        BEGIN
+            VALUE "CompanyName",      "bigfish"
+            VALUE "FileDescription",  "Bilibili Auto Reply"
+            VALUE "FileVersion",      "0.1.0.0"
+            VALUE "InternalName",     "BigFishReply"
+            VALUE "LegalCopyright",   "MIT License"
+            VALUE "OriginalFilename", "BigFishReply.exe"
+            VALUE "ProductName",      "BigFish Auto Reply"
+            VALUE "ProductVersion",   "0.1.0.0"
+        END
+    END
+    BLOCK "VarFileInfo"
+    BEGIN
+        VALUE "Translation", 0x804, 1200
+    END
+END

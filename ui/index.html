@@ -1,0 +1,532 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>鲸鱼娘 · B站消息自动回复</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- 背景光晕 -->
+<div class="aurora">
+  <div class="blob b1"></div>
+  <div class="blob b2"></div>
+  <div class="blob b3"></div>
+  <div class="bubbles" id="bubbles"></div>
+</div>
+
+<!-- 自定义标题栏 -->
+<header class="titlebar" id="titlebar">
+  <div class="tb-left">
+    <div class="logo">
+      <svg viewBox="0 0 32 32" width="22" height="22">
+        <defs>
+          <linearGradient id="wg" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#7fd4ff"/>
+            <stop offset="100%" stop-color="#3a7bd5"/>
+          </linearGradient>
+        </defs>
+        <path d="M4 17c0-5 5-9 11-9 4 0 7 1.6 9 4l4-2-2 5 2 5-4-2c-2 2.4-5 4-9 4-6 0-11-4-11-9z" fill="url(#wg)"/>
+        <circle cx="11" cy="15" r="1.8" fill="#0b0f19"/>
+        <path d="M14 21c2 1.6 4 1.6 6 0" stroke="#0b0f19" stroke-width="1.4" fill="none" stroke-linecap="round"/>
+      </svg>
+    </div>
+    <span class="tb-title">鲸鱼娘 <em>·</em> 消息自动回复</span>
+  </div>
+  <div class="tb-right">
+    <button class="tb-btn" id="btnMin" title="最小化">
+      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M2 6h8" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+    <button class="tb-btn" id="btnMax" title="最大化">
+      <svg viewBox="0 0 12 12" width="12" height="12"><rect x="2.4" y="2.4" width="7.2" height="7.2" rx="1.2" fill="none" stroke="currentColor" stroke-width="1.3"/></svg>
+    </button>
+    <button class="tb-btn close" id="btnClose" title="关闭">
+      <svg viewBox="0 0 12 12" width="12" height="12"><path d="M3 3l6 6M9 3l-6 6" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/></svg>
+    </button>
+  </div>
+</header>
+
+<!-- 登录页 -->
+<section class="screen login-screen" id="loginScreen">
+  <div class="login-card">
+    <div class="whale-hero">
+      <svg viewBox="0 0 120 120" width="96" height="96" class="whale-svg">
+        <defs>
+          <linearGradient id="wg2" x1="0" y1="0" x2="1" y2="1">
+            <stop offset="0%" stop-color="#8fe0ff"/>
+            <stop offset="60%" stop-color="#4a9eff"/>
+            <stop offset="100%" stop-color="#2b5fc4"/>
+          </linearGradient>
+        </defs>
+        <ellipse cx="60" cy="66" rx="42" ry="30" fill="url(#wg2)"/>
+        <path d="M96 60c6-8 14-10 20-6-4 8-10 12-18 13z" fill="url(#wg2)"/>
+        <circle cx="42" cy="58" r="4" fill="#08101f"/>
+        <circle cx="43.5" cy="56.5" r="1.4" fill="#fff"/>
+        <path d="M30 74c8 5 16 5 24 0" stroke="#08101f" stroke-width="2.4" fill="none" stroke-linecap="round" opacity=".55"/>
+        <path d="M60 36c0-10 4-16 10-20" stroke="#8fe0ff" stroke-width="3" fill="none" stroke-linecap="round" opacity=".7"/>
+      </svg>
+      <div class="spout" id="spout"></div>
+    </div>
+    <h1 class="login-title">鲸鱼娘在这里等着哦</h1>
+    <p class="login-sub">扫码或填 Cookie 登录 B 站，之后就可以托管消息啦</p>
+
+    <div class="tabs" id="loginTabs">
+      <button class="tab active" data-tab="qr">扫码登录</button>
+      <button class="tab" data-tab="cookie">Cookie 登录</button>
+    </div>
+
+    <div class="tab-panel active" id="panelQr">
+      <div class="qr-wrap">
+        <div class="qr-box" id="qrBox">
+          <div class="qr-placeholder" id="qrPlaceholder">
+            <div class="spinner"></div>
+            <span>正在获取二维码…</span>
+          </div>
+          <canvas id="qrCanvas" width="220" height="220"></canvas>
+        </div>
+        <div class="qr-hint" id="qrHint">用手机 B 站 → 我的 → 扫一扫</div>
+      </div>
+      <button class="btn ghost" id="btnQrRefresh">换一张二维码</button>
+    </div>
+
+    <div class="tab-panel" id="panelCookie">
+      <textarea id="cookieInput" class="input textarea" spellcheck="false"
+        placeholder="粘贴浏览器 F12 → Application → Cookies → bilibili.com 里的完整 Cookie&#10;（至少包含 SESSDATA 和 bili_jct）"></textarea>
+      <div class="row gap">
+        <button class="btn primary" id="btnCookieLogin">用 Cookie 登录</button>
+        <button class="btn ghost" id="btnCookieHelp">怎么找 Cookie？</button>
+      </div>
+      <div class="cookie-help" id="cookieHelp">
+        <ol>
+          <li>浏览器登录 bilibili.com</li>
+          <li>按 <code>F12</code> 打开开发者工具</li>
+          <li>切到 <code>Application</code> → <code>Cookies</code> → <code>https://www.bilibili.com</code></li>
+          <li>把 <code>SESSDATA</code>、<code>bili_jct</code>、<code>DedeUserID</code> 三行拼成 <code>k=v; k=v</code> 贴进来</li>
+        </ol>
+        <p class="warn">Cookie 等同账号密码，只存在本机 data 目录里，不会外传。</p>
+      </div>
+    </div>
+
+    <div class="login-error" id="loginError"></div>
+  </div>
+</section>
+
+<!-- 主界面 -->
+<section class="screen main-screen hidden" id="mainScreen">
+  <aside class="sidebar">
+    <div class="profile" id="profileCard">
+      <img class="avatar" id="avatar" src="" alt="">
+      <div class="pinfo">
+        <div class="pname" id="uname">未登录</div>
+        <div class="pstate" id="pstate">离线</div>
+      </div>
+    </div>
+
+    <nav class="nav">
+      <button class="nav-item active" data-page="dashboard">
+        <span class="ni-ico">◎</span><span>总览</span>
+      </button>
+      <button class="nav-item" data-page="settings">
+        <span class="ni-ico">⚙</span><span>设置</span>
+      </button>
+      <button class="nav-item" data-page="memory">
+        <span class="ni-ico">✎</span><span>记忆</span>
+      </button>
+      <button class="nav-item" data-page="post">
+        <span class="ni-ico">✉</span><span>动态</span>
+      </button>
+      <button class="nav-item" data-page="logs">
+        <span class="ni-ico">≡</span><span>日志</span>
+      </button>
+      <button class="nav-item" data-page="sensitive">
+        <span class="ni-ico">⛨</span><span>敏感词</span>
+      </button>
+    </nav>
+
+    <div class="side-foot">
+      <div class="countdown-box" id="countdownBox">
+        <div class="cd-label" id="cdLabel">下次轮询</div>
+        <div class="cd-time" id="cdTime">--:--</div>
+        <div class="cd-bar"><i id="cdBar"></i></div>
+      </div>
+      <div class="engine-pill" id="enginePill">
+        <span class="dot"></span><span id="engineText">未启动</span>
+      </div>
+      <button class="btn tiny ghost" id="btnOpenData">打开数据目录</button>
+    </div>
+  </aside>
+
+  <main class="content">
+    <!-- 总览 -->
+    <div class="page active" id="page-dashboard">
+      <div class="page-head">
+        <h2>总览</h2>
+        <div class="head-actions">
+          <button class="btn primary" id="btnStart">启动托管</button>
+          <button class="btn ghost" id="btnStop" disabled>停止</button>
+          <button class="btn ghost" id="btnTick">立刻跑一轮</button>
+        </div>
+      </div>
+
+      <div class="cards">
+        <div class="card stat">
+          <div class="stat-label">累计回复</div>
+          <div class="stat-value" id="statRepliedAll">0</div>
+          <div class="stat-note">历史总数</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">今日回复</div>
+          <div class="stat-value" id="statSentToday">0</div>
+          <div class="stat-note">今天 00:00 起</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">本轮队列</div>
+          <div class="stat-value" id="statQueue">0</div>
+          <div class="stat-note">待处理消息</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">累计失败</div>
+          <div class="stat-value" id="statFailedAll">0</div>
+          <div class="stat-note">已重试</div>
+        </div>
+        <div class="card stat">
+          <div class="stat-label">记忆档案</div>
+          <div class="stat-value" id="statMemory">0</div>
+          <div class="stat-note">.md 文件</div>
+        </div>
+      </div>
+
+      <div class="panel-row">
+        <div class="card grow">
+          <div class="card-head"><h3>最近处理</h3></div>
+          <div class="recent-list" id="recentList">
+            <div class="empty">还没有处理记录，点「启动托管」开始吧</div>
+          </div>
+        </div>
+        <div class="card grow">
+          <div class="card-head"><h3>待回消息</h3></div>
+          <div class="queue-list" id="queueList">
+            <div class="empty">队列是空的</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 设置 -->
+    <div class="page" id="page-settings">
+      <div class="page-head"><h2>设置</h2>
+        <div class="head-actions">
+          <button class="btn primary" id="btnSaveCfg">保存设置</button>
+          <button class="btn ghost" id="btnResetCfg">恢复默认</button>
+        </div>
+      </div>
+
+      <div class="settings-grid">
+        <div class="card">
+          <div class="card-head"><h3>轮询与节奏</h3></div>
+          <div class="field">
+            <label>轮询间隔（秒）</label>
+            <input type="number" class="input" id="cfgPollInterval" min="15" max="3600">
+            <span class="hint">每隔这么久检查一次新消息，建议 60–180</span>
+          </div>
+          <div class="field">
+            <label>回复间隔（秒）</label>
+            <input type="number" class="input" id="cfgReplyGap" min="0" max="120">
+            <span class="hint">两条回复之间至少等这么久，太快容易被风控</span>
+          </div>
+          <div class="field">
+            <label>每小时上限（条）</label>
+            <input type="number" class="input" id="cfgMaxPerHour" min="1" max="200">
+          </div>
+          <div class="field">
+            <label>失败重试次数</label>
+            <input type="number" class="input" id="cfgMaxRetry" min="0" max="10">
+          </div>
+          <div class="field">
+            <label>重试间隔（秒）</label>
+            <input type="number" class="input" id="cfgRetryDelay" min="1" max="120">
+          </div>
+          <div class="switch-row">
+            <label class="switch">
+              <input type="checkbox" id="cfgNotifyAfterRetry">
+              <span class="slider"></span>
+            </label>
+            <span>重试超限后写 ALERT 通知，并继续下一条</span>
+          </div>
+          <div class="switch-row">
+            <label class="switch">
+              <input type="checkbox" id="cfgDryRun">
+              <span class="slider"></span>
+            </label>
+            <span>预览模式（只生成不发送，先试试效果）</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>回复范围</h3></div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgEnableComment"><span class="slider"></span></label>
+            <span>回复评论</span>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgEnableMention"><span class="slider"></span></label>
+            <span>回复 @ 我的</span>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgEnableDm"><span class="slider"></span></label>
+            <span>回复私信</span>
+          </div>
+          <div class="field">
+            <label>评论回复字数上限</label>
+            <input type="number" class="input" id="cfgCommentMaxLen" min="20" max="1000">
+          </div>
+          <div class="field">
+            <label>私信回复字数上限</label>
+            <input type="number" class="input" id="cfgDmMaxLen" min="20" max="500">
+            <span class="hint">B 站私信上限 500 字，程序会自动截断</span>
+          </div>
+          <div class="field">
+            <label>最短回复字数</label>
+            <input type="number" class="input" id="cfgMinReplyLen" min="0" max="100">
+            <span class="hint">填 0 表示不限制；填 N 则少于 N 字的不发</span>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>AI（zai / 智谱）</h3></div>
+          <div class="field">
+            <label>API 密钥</label>
+            <input type="password" class="input" id="cfgAiApiKey" placeholder="粘贴 zai 的 API Key">
+          </div>
+          <div class="field">
+            <label>模型</label>
+            <input type="text" class="input" id="cfgAiModel" placeholder="glm-4-flash">
+          </div>
+          <div class="field">
+            <label>接口地址</label>
+            <input type="text" class="input" id="cfgAiBaseUrl">
+          </div>
+          <div class="field">
+            <label>温度（0–1.5）</label>
+            <input type="number" class="input" id="cfgAiTemperature" step="0.05" min="0" max="1.5">
+          </div>
+          <div class="field">
+            <label>最大输出 tokens</label>
+            <input type="number" class="input" id="cfgAiMaxTokens" min="64" max="4096">
+          </div>
+          <button class="btn ghost" id="btnAiPing">测试密钥</button>
+          <div class="inline-result" id="aiPingResult"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>记忆</h3></div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgMemoryEnabled"><span class="slider"></span></label>
+            <span>启用对话记忆（每人一个 .md）</span>
+          </div>
+          <div class="field">
+            <label>喂给 AI 的历史轮数</label>
+            <input type="number" class="input" id="cfgMemoryTurns" min="0" max="50">
+          </div>
+          <div class="card-head" style="margin-top:18px"><h3>忽略名单</h3></div>
+          <div class="field">
+            <label>不回复的人（UID 或昵称，一行一个）</label>
+            <textarea class="input textarea small" id="cfgIgnoreUsers" spellcheck="false"
+              placeholder="12345678&#10;某个不想回的人"></textarea>
+          </div>
+          <div class="field">
+            <label>忽略关键词（消息含这些就不回，一行一个）</label>
+            <textarea class="input textarea small" id="cfgIgnoreKeywords" spellcheck="false"></textarea>
+          </div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgWhitelistOnly"><span class="slider"></span></label>
+            <span>只回白名单里的人</span>
+          </div>
+          <div class="field">
+            <label>白名单（一行一个）</label>
+            <textarea class="input textarea small" id="cfgWhitelistUsers" spellcheck="false"></textarea>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>系统</h3></div>
+          <div class="switch-row">
+            <label class="switch"><input type="checkbox" id="cfgAutoStart"><span class="slider"></span></label>
+            <span>开机自启动</span>
+          </div>
+          <div class="field">
+            <label>日志保留天数</label>
+            <input type="number" class="input" id="cfgLogRetainDays" min="1" max="365">
+          </div>
+          <div class="card-head" style="margin-top:18px"><h3>人设提示词</h3></div>
+          <textarea class="input textarea tall" id="cfgSystemPrompt" spellcheck="false"></textarea>
+          <div class="hint">这是发给 AI 的系统提示词，决定了回复的语气和边界。</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 记忆 -->
+    <div class="page" id="page-memory">
+      <div class="page-head"><h2>记忆</h2>
+        <div class="head-actions">
+          <button class="btn ghost" id="btnOpenMem">打开目录</button>
+          <button class="btn ghost" id="btnRefreshMem">刷新</button>
+        </div>
+      </div>
+      <div class="mem-layout">
+        <div class="card mem-list">
+          <div class="card-head"><h3>档案</h3></div>
+          <div id="memList" class="mem-items"><div class="empty">还没有记忆</div></div>
+        </div>
+        <div class="card mem-view">
+          <div class="card-head"><h3 id="memTitle">选择左边一个档案</h3></div>
+          <pre class="mem-text" id="memText">每个人的对话都会单独存成一个 .md 文件。</pre>
+        </div>
+      </div>
+    </div>
+
+    <!-- 日志 -->
+    <div class="page" id="page-logs">
+      <div class="page-head"><h2>日志</h2>
+        <div class="head-actions">
+          <select class="input small-select" id="logFilter">
+            <option value="">全部级别</option>
+            <option value="INFO">INFO</option>
+            <option value="SEND">SEND</option>
+            <option value="SKIP">SKIP</option>
+            <option value="WARN">WARN</option>
+            <option value="ERROR">ERROR</option>
+            <option value="AI">AI</option>
+          </select>
+          <button class="btn ghost" id="btnRefreshLog">刷新</button>
+          <button class="btn ghost" id="btnOpenLog">打开目录</button>
+          <label class="switch small">
+            <input type="checkbox" id="logAutoScroll" checked>
+            <span class="slider"></span>
+          </label>
+          <span class="hint">自动滚动</span>
+        </div>
+      </div>
+      <div class="card log-card">
+        <div class="log-lines" id="logLines"></div>
+      </div>
+    </div>
+
+    <!-- 敏感词 -->
+    <div class="page" id="page-sensitive">
+      <div class="page-head"><h2>敏感词</h2>
+        <div class="head-actions">
+          <button class="btn ghost" id="btnRefreshSens">刷新</button>
+        </div>
+      </div>
+      <div class="panel-row">
+        <div class="card">
+          <div class="card-head"><h3>词库</h3></div>
+          <div class="row gap">
+            <input type="text" class="input" id="newSensWord" placeholder="加一个敏感词">
+            <button class="btn primary" id="btnAddSens">添加</button>
+          </div>
+          <div class="sens-tags" id="sensTags"></div>
+        </div>
+        <div class="card">
+          <div class="card-head"><h3>试试过滤效果</h3></div>
+          <textarea class="input textarea" id="sensTestInput" spellcheck="false"
+            placeholder="输入一段话，看看会被清成什么样"></textarea>
+          <button class="btn ghost" id="btnSensTest">测试</button>
+          <div class="sens-result" id="sensResult"></div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 动态：日报 / 更新日志 / 公告 -->
+    <div class="page" id="page-post">
+      <div class="page-head">
+        <h2>动态发布</h2>
+        <div class="head-actions">
+          <span class="tag" id="postStatusTag">—</span>
+        </div>
+      </div>
+
+      <div class="panel-row">
+        <div class="card grow">
+          <div class="card-head">
+            <h3>鲸鱼日报</h3>
+            <span class="hint" id="dailyHint">每天 23:30 自动发布</span>
+          </div>
+          <div class="row gap">
+            <button class="btn ghost" id="btnBuildDaily">生成草稿</button>
+            <button class="btn primary" id="btnPublishDaily">发布日报</button>
+            <button class="btn tiny ghost" id="btnPublishDailyForce">强制重发</button>
+          </div>
+          <textarea class="input textarea tall" id="dailyText" spellcheck="false"
+            placeholder="点「生成草稿」让 AI 写一篇，或者自己改。改完点「发布日报」。"></textarea>
+        </div>
+
+        <div class="card">
+          <div class="card-head"><h3>维护公告</h3></div>
+          <p class="hint block">
+            固定文案，程序更新时自动发一条。也可以手动点下面的按钮重发。
+          </p>
+          <pre class="announce-preview" id="maintenancePreview"></pre>
+          <button class="btn ghost" id="btnPublishMaintenance">发一条维护公告</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head">
+          <h3>更新日志</h3>
+          <span class="hint">改完由你确认后再发</span>
+        </div>
+
+        <div class="field">
+          <label>本次更新内容（一行一条，AI 会照着写成鲸鱼娘风格）</label>
+          <textarea class="input textarea" id="changelogItems" spellcheck="false"
+            placeholder="增加左侧倒计时显示&#10;取消最短字数限制&#10;修复登录卡住的问题"></textarea>
+        </div>
+
+        <div class="row gap">
+          <div class="field inline">
+            <label>本次消耗 token</label>
+            <input type="number" class="input" id="changelogTokens" placeholder="例如 60000" min="0">
+          </div>
+          <button class="btn ghost" id="btnBuildChangelog">生成草稿</button>
+        </div>
+
+        <div class="field">
+          <label>动态正文（可以随便改，确认无误再发）</label>
+          <textarea class="input textarea tall" id="changelogText" spellcheck="false"
+            placeholder="点「生成草稿」后这里会出现 AI 写好的内容"></textarea>
+        </div>
+
+        <div class="row gap">
+          <span class="hint" id="changelogCount">0 字</span>
+          <button class="btn primary" id="btnPublishChangelog">发布这条动态</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-head"><h3>随手发一条</h3></div>
+        <textarea class="input textarea" id="customPostText" spellcheck="false"
+          placeholder="想发什么就写什么，比如临时公告、闲聊、想法……"></textarea>
+        <div class="row gap">
+          <span class="hint" id="customCount">0 字</span>
+          <button class="btn primary" id="btnPublishCustom">发布</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 底部实时日志条 -->
+    <footer class="livebar" id="livebar">
+      <div class="live-label">实时</div>
+      <div class="live-lines" id="liveLines"></div>
+    </footer>
+  </main>
+</section>
+
+<div class="toast-wrap" id="toastWrap"></div>
+
+<script src="qrcode.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
