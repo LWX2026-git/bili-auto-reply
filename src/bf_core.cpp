@@ -64,11 +64,19 @@ static std::wstring U8ToW(const string& s) {
     return w;
 }
 
+// 路径分隔符按平台走。Linux 上如果拼 '\\'，会得到一个名字里带反斜杠的
+// 文件（data\logs），而不是子目录。
+#ifdef _WIN32
+static const char kSep = '\\';
+#else
+static const char kSep = '/';
+#endif
+
 static string PathJoin(const string& a, const string& b) {
     if (a.empty()) return b;
     char last = a.back();
     if (last == '\\' || last == '/') return a + b;
-    return a + "\\" + b;
+    return a + kSep + b;
 }
 
 static bool EnsureDir(const string& dir) {

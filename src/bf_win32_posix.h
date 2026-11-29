@@ -259,6 +259,16 @@ inline DWORD& LastErrorRef() {
 }
 
 // ---------------------------------------------------------------- 路径工具
+
+// 把 Windows 风格的反斜杠统一成正斜杠。
+// 上层代码（bf_core/bf_bili/bf_report）在 Windows 上习惯用 '\\' 拼路径，
+// 到了 Linux 必须归一，否则会创建出名字里带反斜杠的文件（data\logs）。
+inline std::string ToPosix(const std::string& p) {
+    std::string s = p;
+    for (auto& c : s) if (c == '\\') c = '/';
+    return s;
+}
+
 inline std::string PathDir(const std::string& p) {
     size_t k = p.find_last_of('/');
     if (k == std::string::npos) return ".";
@@ -354,7 +364,7 @@ inline void SetLastError(DWORD e) { bfposix::LastErrorRef() = e; }
 inline HANDLE CreateFileW(const wchar_t* path, DWORD access, DWORD share,
                           void* sa, DWORD disposition, DWORD flags, HANDLE tmpl) {
     (void)share; (void)sa; (void)flags; (void)tmpl;
-    std::string p = bfposix::WideToUtf8(path ? path : L"");
+    std::string p = bfposix::ToPosix(bfposix::WideToUtf8(path ? path : L""));
     if (p.empty()) { SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE; }
 
     int flagsOpen = 0;
@@ -426,7 +436,7 @@ inline BOOL GetFileSizeEx(HANDLE h, LARGE_INTEGER* sz) {
 }
 
 inline DWORD GetFileAttributesW(const wchar_t* path) {
-    std::string p = bfposix::WideToUtf8(path ? path : L"");
+    std::string p = bfposix::ToPosix(bfposix::WideToUtf8(path ? path : L""));
     struct stat st;
     if (::stat(p.c_str(), &st) != 0) return INVALID_FILE_ATTRIBUTES;
     DWORD a = FILE_ATTRIBUTE_NORMAL;
@@ -436,26 +446,26 @@ inline DWORD GetFileAttributesW(const wchar_t* path) {
 
 inline BOOL CreateDirectoryW(const wchar_t* path, void* sa) {
     (void)sa;
-    std::string p = bfposix::WideToUtf8(path ? path : L"");
+    std::string p = bfposix::ToPosix(bfposix::WideToUtf8(path ? path : L""));
     if (p.empty()) return FALSE;
     // 调用方经常传多级路径，这里直接递归建
     return bfposix::MakeDirs(p) ? TRUE : FALSE;
 }
 
 inline BOOL DeleteFileW(const wchar_t* path) {
-    std::string p = bfposix::WideToUtf8(path ? path : L"");
+    std::string p = bfposix::ToPosix(bfposix::WideToUtf8(path ? path : L""));
     return ::unlink(p.c_str()) == 0 ? TRUE : FALSE;
 }
 
 inline BOOL RemoveDirectoryW(const wchar_t* path) {
-    std::string p = bfposix::WideToUtf8(path ? path : L"");
+    std::string p = bfposix::ToPosix(bfposix::WideToUtf8(path ? path : L""));
     return ::rmdir(p.c_str()) == 0 ? TRUE : FALSE;
 }
 
 inline BOOL MoveFileExW(const wchar_t* from, const wchar_t* to, DWORD flags) {
     (void)flags;
-    std::string a = bfposix::WideToUtf8(from ? from : L"");
-    std::string b = bfposix::WideToUtf8(to ? to : L"");
+    std::string a = bfposix::ToPosix(bfposix::WideToUtf8(from ? from : L""));
+    std::string b = bfposix::ToPosix(bfposix::WideToUtf8(to ? to : L""));
     return ::rename(a.c_str(), b.c_str()) == 0 ? TRUE : FALSE;
 }
 
@@ -467,7 +477,7 @@ inline BOOL FindNextFileW(HANDLE h, WIN32_FIND_DATAW* fd);
 inline HANDLE FindFirstFileW(const wchar_t* pattern, WIN32_FIND_DATAW* fd) {
     if (!pattern || !fd) { SetLastError(ERROR_FILE_NOT_FOUND); return INVALID_HANDLE_VALUE; }
 
-    std::string pat = bfposix::WideToUtf8(pattern);
+    std::string pat = bfposix::ToPosix(bfposix::WideToUtf8(pattern));
     // 拆出目录和文件名通配符
     std::string dirPath = bfposix::PathDir(pat);
     std::string namePat = bfposix::PathBase(pat);

@@ -1,4 +1,4 @@
-﻿// bf_report —— 日报 / 更新日志 / 维护公告
+// bf_report —— 日报 / 更新日志 / 维护公告
 // 依赖 bf_core（配置/统计/日志/记忆）、bf_ai（文案生成）、bf_bili（发布动态）
 #define BF_REPORT_EXPORTS
 #include "bf_report.h"
@@ -42,10 +42,16 @@ static string DumpSafe(const json& j) {
     return j.dump(-1, ' ', false, json::error_handler_t::replace);
 }
 
+#ifdef _WIN32
+static const char kSep = '\\';
+#else
+static const char kSep = '/';
+#endif
+
 static string PathJoin(const string& a, const string& b) {
     if (a.empty()) return b;
     if (a.back() == '\\' || a.back() == '/') return a + b;
-    return a + "\\" + b;
+    return a + kSep + b;
 }
 
 // 注意：不能用 std::ofstream —— 数据目录含中文时 MSVC 的窄字符流会静默失败。

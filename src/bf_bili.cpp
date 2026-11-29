@@ -1,4 +1,4 @@
-﻿#define BF_BILI_EXPORTS
+#define BF_BILI_EXPORTS
 #include "bf_bili.h"
 #include "bf_net.h"
 
@@ -53,10 +53,16 @@ static std::wstring U8ToW(const string& s) {
     MultiByteToWideChar(CP_UTF8, 0, s.data(), (int)s.size(), &w[0], n);
     return w;
 }
+#ifdef _WIN32
+static const char kSep = '\\';
+#else
+static const char kSep = '/';
+#endif
+
 static string Join(const string& a, const string& b) {
     if (a.empty()) return b;
     if (a.back() == '\\' || a.back() == '/') return a + b;
-    return a + "\\" + b;
+    return a + kSep + b;
 }
 static string ReadText(const string& path) {
     std::wstring w = U8ToW(path);

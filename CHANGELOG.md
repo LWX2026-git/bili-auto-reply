@@ -20,6 +20,9 @@
 
 ### 修复
 
+- **Linux 上路径分隔符用错** — `bf_core` / `bf_bili` / `bf_report` 三处 `PathJoin` 都写死 `'\\'`，在 Linux 上会创建出名字里带反斜杠的**文件**（`data\logs`、`data\memory`、`data\sensitive.json`）而不是子目录，日志和记忆全部落到错误位置。改成按平台取分隔符，并在 POSIX 兼容层加了 `ToPosix()` 统一归一，`CreateFileW` / `CreateDirectoryW` / `GetFileAttributesW` / `DeleteFileW` / `RemoveDirectoryW` / `MoveFileExW` / `FindFirstFileW` 全部走归一。
+- **服务器版启动即失败** — `bfd` 的 RUNPATH 只有 `$ORIGIN`，而部署布局是 `bin/bfd` + `lib/*.so`，找不到依赖库。更隐蔽的是 **RUNPATH 不传递给依赖库**：`libbf_bili.so` 找 `libbf_net.so` 用的是自己的 RUNPATH，而各 `.so` 根本没有。现在 `bfd` 带 `$ORIGIN:$ORIGIN/../lib:$ORIGIN/../lib/bigfish`，每个 `.so` 都带 `$ORIGIN`。
+- **界面部署功能完全跑不通** — 四个连环问题：① 安装包里没有 Linux 产物，点部署直接报「缺少 Linux 版程序」；② 解压脚本按 `$DIR/lib/bfd` 找可执行文件，但包里是顶层 `bfd`；③ 装完根本不启动守护进程；④ 生成的 API 令牌从未传给 `bfd --token`，远程接口等于没有鉴权。现在部署脚本会解压、归位、生成配置、停掉旧实例、用 `setsid` 拉起新实例，再自检健康接口，失败时打印 `bfd.out` 尾部。
 - **多字节字符判断全部失效** — `bf_engine.cpp` 和 `bf_report.cpp` 里用 `'“'`、`'：'`、`'，'` 这类三字节 UTF-8 字符做比较，C++ 会把它截断成 `int`，比较永远不成立。影响：AI 回复里成对的引号剥不掉、日报里全角冒号后的昵称解析不出来。这个 bug 在 Windows 版上同样存在，只是不报错所以一直没被发现。改成按 UTF-8 字节序列比较。
 - **开机自启写错注册表项** — 写的是 `WhaleReply`，检查时读的是 `BigFishAutoReply`，所以「设为开机自启」永远显示未生效。统一成 `BigFishAutoReply`，并顺手清掉旧项。
 - **静默卸载卡死** — 卸载时弹「是否保留 data 目录」的确认框，`/VERYSILENT` 下没人能点，进程就一直挂着。现在静默卸载跳过这个框。
@@ -31,7 +34,8 @@
 ### 已知限制
 
 - 服务器端依赖 libcurl 开发包，没有包管理器的精简系统需要手动装。
-- 服务器上没有 systemd 的环境（容器、部分托管平台）不会自动注册服务，得自己用 `nohup` 或 `supervisord` 拉起。
+- 服务器上没有 systemd 的环境（容器、部分托管平台）不会自动注册服务；部署脚本改用 `setsid` + `nohup` 脱离 SSH 会话，容器重启后需要重新拉起。
+- SSH 隧道在某些云厂商的网关上不能用 `-N`（例如 Railway 的 `dev.new` 会报 `port forwarding rides your session`），程序改用远端保活命令维持会话。
 
 ---
 

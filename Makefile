@@ -34,30 +34,34 @@ $(BUILDDIR):
 	mkdir -p $(BUILDDIR)
 
 # ---------------- 各模块 ----------------
+#
+# 每个 .so 都要带 $ORIGIN 的 rpath：RUNPATH 不传递给依赖库，
+# libbf_bili.so 找 libbf_net.so 时用的是自己的 RUNPATH，不是 bfd 的。
 
 $(BUILDDIR)/libbf_net.so: $(SRCDIR)/bf_net_posix.cpp $(SRCDIR)/bf_net.h | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< -lcurl
+	$(CXX) $(CXXFLAGS) -shared -o $@ $< -lcurl -Wl,-rpath,'$$ORIGIN'
 
 $(BUILDDIR)/libbf_core.so: $(SRCDIR)/bf_core.cpp $(SRCDIR)/bf_core.h \
                            $(SRCDIR)/bf_win32_posix.h $(SRCDIR)/json.hpp | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $<
+	$(CXX) $(CXXFLAGS) -shared -o $@ $< -Wl,-rpath,'$$ORIGIN'
 
 $(BUILDDIR)/libbf_bili.so: $(SRCDIR)/bf_bili.cpp $(SRCDIR)/bf_bili.h \
                            $(SRCDIR)/bf_win32_posix.h $(SRCDIR)/json.hpp | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_net
+	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_net -Wl,-rpath,'$$ORIGIN'
 
 $(BUILDDIR)/libbf_ai.so: $(SRCDIR)/bf_ai.cpp $(SRCDIR)/bf_ai.h \
                          $(SRCDIR)/json.hpp | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_net
+	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_net -Wl,-rpath,'$$ORIGIN'
 
 $(BUILDDIR)/libbf_report.so: $(SRCDIR)/bf_report.cpp $(SRCDIR)/bf_report.h \
                              $(SRCDIR)/bf_win32_posix.h $(SRCDIR)/json.hpp | $(BUILDDIR)
-	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_core -lbf_bili -lbf_ai
+	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) -lbf_core -lbf_bili -lbf_ai \
+	      -Wl,-rpath,'$$ORIGIN'
 
 $(BUILDDIR)/libbf_engine.so: $(SRCDIR)/bf_engine.cpp $(SRCDIR)/bf_engine.h \
                              $(SRCDIR)/bf_win32_posix.h $(SRCDIR)/json.hpp | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -shared -o $@ $< -L$(BUILDDIR) \
-	      -lbf_core -lbf_bili -lbf_ai -lbf_report
+	      -lbf_core -lbf_bili -lbf_ai -lbf_report -Wl,-rpath,'$$ORIGIN'
 
 # ---------------- 守护进程 ----------------
 #
@@ -66,7 +70,7 @@ $(BUILDDIR)/libbf_engine.so: $(SRCDIR)/bf_engine.cpp $(SRCDIR)/bf_engine.h \
 $(BUILDDIR)/bfd: daemon/bfd.cpp $(SRCDIR)/bf_win32_posix.h | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $< -L$(BUILDDIR) \
 	      -lbf_engine -lbf_report -lbf_core -lbf_bili -lbf_ai -lbf_net \
-	      -Wl,-rpath,'$$ORIGIN'
+	      -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib:$$ORIGIN/../lib/bigfish'
 
 clean:
 	rm -rf $(BUILDDIR)

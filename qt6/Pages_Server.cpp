@@ -603,10 +603,15 @@ void ServerPage::doDeploy() {
                 const QString script = QStringLiteral(
                     "set -e\n"
                     "DIR='%1'\n"
+                    "PORT='%3'\n"
+                    "TOKEN='%4'\n"
                     "mkdir -p \"$DIR/bin\" \"$DIR/lib\" \"$DIR/data\"\n"
                     "tar -xzf %2 -C \"$DIR/lib\"\n"
-                    "chmod +x \"$DIR/lib/bfd\"\n"
-                    "mv \"$DIR/lib/bfd\" \"$DIR/bin/bfd\"\n"
+                    // 扁平包：bfd 和 .so 都在顶层，把 bfd 挪进 bin
+                    "if [ -f \"$DIR/lib/bfd\" ]; then mv -f \"$DIR/lib/bfd\" \"$DIR/bin/bfd\"; fi\n"
+                    "if [ -d \"$DIR/lib/bin\" ]; then mv -f \"$DIR/lib/bin/bfd\" \"$DIR/bin/bfd\"; rm -rf \"$DIR/lib/bin\"; fi\n"
+                    "if [ -d \"$DIR/lib/lib\" ]; then mv -f \"$DIR/lib/lib/\"*.so \"$DIR/lib/\" 2>/dev/null || true; rm -rf \"$DIR/lib/lib\"; fi\n"
+                    "chmod +x \"$DIR/bin/bfd\"\n"
                     "echo '已解压到' \"$DIR\"\n"
                     "if [ ! -f \"$DIR/data/config.json\" ]; then\n"
                     "  printf '{\\n  \"aiBaseUrl\": \"\",\\n  \"aiModel\": \"\",\\n"
@@ -614,8 +619,32 @@ void ServerPage::doDeploy() {
                     "  \"dryRun\": false\\n}\\n' > \"$DIR/data/config.json\"\n"
                     "  echo '已生成默认配置'\n"
                     "fi\n"
+                    // 先停掉可能在跑的老版本
+                    "pkill -f \"$DIR/bin/bfd\" 2>/dev/null || true\n"
+                    "sleep 1\n"
+                    // 起新版本。nohup + setsid 让它脱离 SSH 会话，断开也不死
+                    "cd \"$DIR\"\n"
+                    "if command -v setsid >/dev/null 2>&1; then\n"
+                    "  nohup setsid \"$DIR/bin/bfd\" --data \"$DIR/data\" --port \"$PORT\" "
+                    "--bind 127.0.0.1 --token \"$TOKEN\" > \"$DIR/data/bfd.out\" 2>&1 &\n"
+                    "else\n"
+                    "  nohup \"$DIR/bin/bfd\" --data \"$DIR/data\" --port \"$PORT\" "
+                    "--bind 127.0.0.1 --token \"$TOKEN\" > \"$DIR/data/bfd.out\" 2>&1 &\n"
+                    "fi\n"
+                    "sleep 3\n"
+                    // 起来没有
+                    "if curl -s --max-time 5 \"http://127.0.0.1:$PORT/api/health\" >/dev/null 2>&1; then\n"
+                    "  echo '守护进程已启动，端口' \"$PORT\"\n"
+                    "else\n"
+                    "  echo '!! 守护进程没起来，最后的输出：'\n"
+                    "  tail -20 \"$DIR/data/bfd.out\" 2>/dev/null || true\n"
+                    "  exit 1\n"
+                    "fi\n"
                     "echo '安装完成'\n")
-                    .arg(dir, remoteTar);
+                    .arg(dir, remoteTar, m_remotePort->text().trimmed().isEmpty()
+                                     ? QStringLiteral("8080")
+                                     : m_remotePort->text().trimmed(),
+                         token);
 
                 m_ssh->run(target(), script, sshPort(), identity());
             });
