@@ -71,7 +71,7 @@ static std::atomic<bool> g_running{false};
 static std::thread g_thread;
 static BF_LOG_CB g_logCb = nullptr;
 static BF_STATE_CB g_stateCb = nullptr;
-static string g_state = "idle";
+static string g_state = "stopped";
 static string g_lastError;
 static long long g_lastTickAt = 0;
 static long long g_nextTickAt = 0;
@@ -939,6 +939,16 @@ char* bf_engine_stop() {
     json out;
     bool was = g_running.exchange(false);
     if (g_thread.joinable()) g_thread.join();
+    // 停下之后状态必须回到 stopped，否则界面会一直显示上一个状态
+    // （idle/polling），看上去像还在跑。
+    {
+        std::lock_guard<std::mutex> lk(g_mtx);
+        g_state = "stopped";
+        g_nextTickAt = 0;
+        g_curIdx = 0;
+        g_curTotal = 0;
+        g_curWho.clear();
+    }
     out["ok"] = true;
     out["wasRunning"] = was;
     return Dup(DumpSafe(out));

@@ -71,10 +71,23 @@ QWidget* makeRow(const QString& label, QWidget* w, const QString& hint) {
 
 OverviewPage::OverviewPage(QWidget* parent) : BasePage(parent) {
     buildUi();
+    // 每秒刷新倒计时
     auto* t = new QTimer(this);
     t->setInterval(1000);
     connect(t, &QTimer::timeout, this, &OverviewPage::tickCountdown);
     t->start();
+
+    // 每 3 秒拉一次引擎状态。
+    // 原来只有一个 1 秒的定时器、只连了 tickCountdown，从不主动 refresh()，
+    // 于是按钮可用性、状态灯、统计数字全都停在页面初始化那一刻的值 ——
+    // 引擎其实在跑，界面却像死的，点「开始」也没有任何视觉反馈。
+    auto* rt = new QTimer(this);
+    rt->setInterval(3000);
+    connect(rt, &QTimer::timeout, this, [this]() { refresh(); });
+    rt->start();
+
+    // 首帧也拉一次，别等 3 秒
+    QTimer::singleShot(0, this, [this]() { refresh(); });
 }
 
 void OverviewPage::buildUi() {
@@ -235,18 +248,25 @@ void OverviewPage::refresh() {
     m_statMemory->setText(QString::number(memCount));
 
     // 状态点
+    // 引擎有四个「活着」的阶段：running（线程起来了）、polling（正在拉消息）、
+    // idle（等下一轮）、working（正在逐条回复）。只认 running/working 会让
+    // 轮询间隙显示「已停止」、开始按钮重新亮起 —— 看上去像点了没反应。
     QString dotState = "stopped";
     QString stText = QStringLiteral("已停止");
-    if (m_engineState == "running") { dotState = "running"; stText = QStringLiteral("运行中"); }
-    else if (m_engineState == "error") { dotState = "error"; stText = QStringLiteral("出错"); }
+    if (m_engineState == "running")      { dotState = "running"; stText = QStringLiteral("运行中"); }
+    else if (m_engineState == "polling") { dotState = "running"; stText = QStringLiteral("检查消息中"); }
+    else if (m_engineState == "idle")    { dotState = "running"; stText = QStringLiteral("等待下一轮"); }
     else if (m_engineState == "working") { dotState = "running"; stText = QStringLiteral("正在回复"); }
+    else if (m_engineState == "error")   { dotState = "error";   stText = QStringLiteral("出错"); }
     m_statusDot->setProperty("state", dotState);
     m_statusDot->style()->unpolish(m_statusDot);
     m_statusDot->style()->polish(m_statusDot);
     m_statusText->setText(stText);
 
-    m_btnStart->setEnabled(m_engineState != "running" && m_engineState != "working");
-    m_btnStop->setEnabled(m_engineState == "running" || m_engineState == "working");
+    const bool alive = (m_engineState == "running" || m_engineState == "polling" ||
+                        m_engineState == "idle"    || m_engineState == "working");
+    m_btnStart->setEnabled(!alive);
+    m_btnStop->setEnabled(alive);
 
     // 最近列表
     auto* table = findChild<QTableWidget*>("RecentTable");
