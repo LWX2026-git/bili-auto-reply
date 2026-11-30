@@ -66,8 +66,13 @@ $(BUILDDIR)/libbf_engine.so: $(SRCDIR)/bf_engine.cpp $(SRCDIR)/bf_engine.h \
 # ---------------- 守护进程 ----------------
 #
 # 无界面版：跑引擎 + 提供 HTTP API 给 Windows 端远程查看。
+#
+# 必须显式依赖全部 .so：bfd 只 include 头文件，源码层面看不出要这些库，
+# 于是 make -j 会把链接和编译 .so 排到同一批里并行跑，
+# 结果 ld 报 "cannot find -lbf_engine"。这里把 .so 列成前置依赖就串起来了。
 
-$(BUILDDIR)/bfd: daemon/bfd.cpp $(SRCDIR)/bf_win32_posix.h | $(BUILDDIR)
+$(BUILDDIR)/bfd: daemon/bfd.cpp $(SRCDIR)/bf_win32_posix.h \
+                 $(addprefix $(BUILDDIR)/lib,$(addsuffix .so,$(LIBS))) | $(BUILDDIR)
 	$(CXX) $(CXXFLAGS) -I$(SRCDIR) -o $@ $< -L$(BUILDDIR) \
 	      -lbf_engine -lbf_report -lbf_core -lbf_bili -lbf_ai -lbf_net \
 	      -Wl,-rpath,'$$ORIGIN:$$ORIGIN/../lib:$$ORIGIN/../lib/bigfish'
@@ -79,7 +84,24 @@ install: all
 	mkdir -p $(PREFIX)/lib/bigfish $(PREFIX)/bin
 	cp $(BUILDDIR)/*.so $(PREFIX)/lib/bigfish/
 	cp $(BUILDDIR)/bfd $(PREFIX)/bin/
-	ldconfig 2>/dev/null || true
+	# 让动态链接器知道 $(PREFIX)/lib/bigfish 在哪。
+	# 光把 .so 拷过去不够：bfd 的 RUNPATH 只覆盖了它自己所在目录的邻居，
+	# 装到 /usr/local/bin 后就找不到 /usr/local/lib/bigfish 了。
+	@if [ -d /etc/ld.so.conf.d ]; then \
+	  echo "$(PREFIX)/lib/bigfish" > /etc/ld.so.conf.d/bigfish.conf 2>/dev/null || \
+	  echo "  提示：没有写 /etc/ld.so.conf.d 的权限，请用 sudo make install"; \
+	fi
+	-ldconfig 2>/dev/null || true
+	# systemd 单元只有存在 systemd 的机器才装
+	@if [ -d /run/systemd/system ] && [ -f daemon/bigfish.service ]; then \
+	  sed -e "s|@PREFIX@|$(PREFIX)|g" daemon/bigfish.service \
+	      > /etc/systemd/system/bigfish.service 2>/dev/null && \
+	  systemctl daemon-reload 2>/dev/null && \
+	  echo "  已安装 systemd 单元：bigfish.service（systemctl enable --now bigfish 启用）" || \
+	  echo "  提示：写 systemd 单元失败，请用 sudo make install"; \
+	else \
+	  echo "  这台机器没有 systemd，跳过服务注册（用 nohup setsid 直接跑 bfd 即可）"; \
+	fi
 
 uninstall:
 	rm -rf $(PREFIX)/lib/bigfish $(PREFIX)/bin/bfd

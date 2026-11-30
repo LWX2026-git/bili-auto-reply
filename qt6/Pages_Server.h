@@ -28,6 +28,7 @@ class QTableWidget;
 
 class RemoteClient;
 class SshRunner;
+class ServerProbe;
 
 class ServerPage : public BasePage {
     Q_OBJECT
@@ -51,6 +52,12 @@ private:
     // ---- 部署 ----
     void doDeploy();
     void doCheckEnv();
+
+    // ---- 自动获取服务器 ----
+    // 一键走完整条链：查密钥（没有就生成）→ ssh 连上 → 查认领状态
+    //   · 拿到认领链接 → 显示出来，等人去认领
+    //   · 没有认领链接 → 视为已认领，直接自动部署
+    void doAutoDetect();
 
     // ---- 运行 ----
     void doSwitchToLocal();
@@ -95,6 +102,15 @@ private:
     QPushButton* m_btnDeploy = nullptr;
     QLabel* m_envState = nullptr;
 
+    // 自动获取服务器
+    QPushButton* m_btnAuto = nullptr;
+    QLabel*      m_probeState = nullptr;
+    QLabel*      m_claimLabel = nullptr;
+    QLineEdit*   m_claimUrl = nullptr;
+    QPushButton* m_btnCopyClaim = nullptr;
+    QPushButton* m_btnOpenClaim = nullptr;
+    QPushButton* m_btnRecheck = nullptr;
+
     // 运行
     QPushButton* m_btnToLocal = nullptr;
     QPushButton* m_btnToServer = nullptr;
@@ -117,7 +133,10 @@ private:
 
     RemoteClient* m_remote = nullptr;
     SshRunner* m_ssh = nullptr;
+    ServerProbe* m_probe = nullptr;
     bool m_busy = false;
     bool m_tunnelUp = false;
     bool m_onServer = false;
+    // 探测完判定为「已认领」时，接着自动部署
+    bool m_autoDeployAfterProbe = false;
 };

@@ -17,7 +17,13 @@ SshRunner::~SshRunner() {
 // ---------------------------------------------------------------- 探测
 
 QString SshRunner::sshPath() {
-    // 优先 PATH 里的 ssh
+    // 优先用安装包内置的那份：版本可控，也不依赖目标机器装没装 OpenSSH。
+    // 内置目录是 exe 同级的 ssh\。
+    const QString bundled = QDir(QCoreApplication::applicationDirPath())
+                                .absoluteFilePath(QStringLiteral("ssh/ssh.exe"));
+    if (QFileInfo::exists(bundled)) return bundled;
+
+    // 其次 PATH
     const QString found = QStandardPaths::findExecutable(QStringLiteral("ssh"));
     if (!found.isEmpty()) return found;
 

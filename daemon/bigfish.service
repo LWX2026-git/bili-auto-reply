@@ -7,12 +7,13 @@ Wants=network-online.target
 [Service]
 Type=simple
 User=root
-WorkingDirectory=/opt/bigfish
-Environment=LD_LIBRARY_PATH=/opt/bigfish/lib
+# @PREFIX@ 由 make install 替换成实际的安装前缀（默认 /usr/local）
+WorkingDirectory=@PREFIX@/bigfish
+Environment=LD_LIBRARY_PATH=@PREFIX@/bigfish/lib
 
 # 只监听本机，外部通过 SSH 隧道或反向代理访问
-ExecStart=/opt/bigfish/bin/bfd \
-    --data /opt/bigfish/data \
+ExecStart=@PREFIX@/bigfish/bin/bfd \
+    --data @PREFIX@/bigfish/data \
     --port 8080 \
     --bind 127.0.0.1
 
@@ -32,7 +33,7 @@ NoNewPrivileges=true
 PrivateTmp=true
 ProtectSystem=full
 ProtectHome=read-only
-ReadWritePaths=/opt/bigfish/data
+ReadWritePaths=@PREFIX@/bigfish/data
 
 [Install]
 WantedBy=multi-user.target

@@ -13,7 +13,7 @@
 
 #define AppName        "BigFish Auto Reply"
 #define AppNameCN      "大肥鱼消息自动回复"
-#define AppVersion     "0.1.1"
+#define AppVersion     "0.1.2"
 #define AppPublisher   "刘文轩"
 #define AppExeName     "BigFishReply.exe"
 #define AppId          "{{8F3A2C71-4D5E-4B9A-9C21-7E6B5A1D3F08}"
@@ -100,7 +100,13 @@ Name: "openssh";     Description: "{cm:InstallOpenSSH}";      GroupDescription: 
 
 [Files]
 ; 主程序与全部运行依赖
-Source: "..\dist\portable\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+;
+; Excludes 是安全阀：dist\portable\data 里是本机跑出来的真实数据
+; （B 站登录凭证 bili_cookie.json、聊天记忆、日志），绝不能进安装包。
+; 安装时由 [Code] 里的 InitializeSetup 建空 data 目录，用户首次登录自己生成。
+Source: "..\dist\portable\*"; DestDir: "{app}"; \
+    Excludes: "\data\*,data\*"; \
+    Flags: ignoreversion recursesubdirs createallsubdirs
 
 ; 文档
 Source: "..\README.md";    DestDir: "{app}"; Flags: ignoreversion isreadme

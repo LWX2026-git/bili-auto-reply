@@ -1,18 +1,22 @@
 #include "Pages_Server.h"
 #include "RemoteClient.h"
+#include "ServerProbe.h"
 #include "SshRunner.h"
 #include "Bridge.h"
 
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QCryptographicHash>
 #include <QDateTime>
+#include <QDesktopServices>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
 #include <QFormLayout>
 #include <QGroupBox>
+#include <QGuiApplication>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QJsonDocument>
@@ -25,6 +29,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTextEdit>
+#include <QUrl>
 #include <QVBoxLayout>
 
 // ---------------------------------------------------------------- 构造
@@ -32,8 +37,69 @@
 ServerPage::ServerPage(QWidget* parent) : BasePage(parent) {
     m_remote = new RemoteClient(this);
     m_ssh = new SshRunner(this);
+    m_probe = new ServerProbe(this);
 
     buildUi();
+
+    // ---- 自动探测回调 ----
+    connect(m_probe, &ServerProbe::progress, this, [this](const QString& step) {
+        m_probeState->setText(step);
+        appendLog(QStringLiteral("[探测] %1").arg(step));
+    });
+
+    connect(m_probe, &ServerProbe::finished, this,
+            [this](const ServerProbe::Result& r) {
+                setBusy(false);
+                m_btnAuto->setEnabled(true);
+
+                // 失败
+                if (!r.error.isEmpty()) {
+                    m_probeState->setText(QStringLiteral("失败：%1").arg(r.error));
+                    appendLog(QStringLiteral("[探测] 失败：%1").arg(r.error), true);
+                    if (!r.rawStatus.isEmpty()) {
+                        appendLog(QStringLiteral("[探测] 原始返回：%1").arg(r.rawStatus));
+                    }
+                    m_autoDeployAfterProbe = false;
+                    return;
+                }
+
+                if (r.keyGenerated) {
+                    appendLog(QStringLiteral("[探测] 已生成新密钥：%1").arg(r.keyPath));
+                }
+
+                if (r.verdict == ServerProbe::Verdict::Unclaimed) {
+                    // 还没认领：把链接亮出来，等人
+                    m_probeState->setText(QStringLiteral("检测到未认领的服务器"));
+                    m_claimLabel->setVisible(true);
+                    m_claimUrl->setVisible(true);
+                    m_claimUrl->setText(r.claimUrl);
+                    m_btnCopyClaim->setVisible(true);
+                    m_btnOpenClaim->setVisible(true);
+                    m_btnRecheck->setVisible(true);
+                    appendLog(QStringLiteral("[探测] 认领链接：%1").arg(r.claimUrl));
+                    toast(QStringLiteral("这台服务器还没认领，链接已显示"), false);
+                    m_autoDeployAfterProbe = false;
+                    return;
+                }
+
+                // 已认领
+                m_probeState->setText(QStringLiteral("已认领，可以部署"));
+                m_claimLabel->setVisible(false);
+                m_claimUrl->setVisible(false);
+                m_btnCopyClaim->setVisible(false);
+                m_btnOpenClaim->setVisible(false);
+                m_btnRecheck->setVisible(false);
+                appendLog(QStringLiteral("[探测] 没有认领链接，判定为已认领"));
+
+                if (m_autoDeployAfterProbe) {
+                    m_autoDeployAfterProbe = false;
+                    appendLog(QStringLiteral("[探测] 开始自动部署…"));
+                    toast(QStringLiteral("服务器已就绪，开始部署"), false);
+                    doDeploy();
+                } else {
+                    toast(QStringLiteral("服务器已认领，点「开始部署」即可"), false);
+                }
+            });
 
     // ---- 远程接口回调 ----
     connect(m_remote, &RemoteClient::ok, this,
@@ -273,9 +339,74 @@ QWidget* ServerPage::buildDeployTab() {
     v->setContentsMargins(0, 12, 0, 0);
     v->setSpacing(10);
 
+    // ---- 自动获取服务器 ----
+    QVBoxLayout* autoBody = nullptr;
+    QWidget* autoCard = makeCard(
+        QStringLiteral("自动获取服务器"),
+        QStringLiteral("点一下就走完整条链：查密钥（没有就生成）→ 连服务器 → "
+                       "看认领状态 → 已认领就自动部署"),
+        &autoBody);
+
+    auto* autoRow = new QWidget(autoCard);
+    auto* arl = new QHBoxLayout(autoRow);
+    arl->setContentsMargins(0, 0, 0, 0);
+    m_btnAuto = new QPushButton(QStringLiteral("自动获取并部署"), autoRow);
+    m_btnAuto->setObjectName(QStringLiteral("primaryBtn"));
+    m_probeState = new QLabel(QStringLiteral("还没开始"), autoRow);
+    arl->addWidget(m_btnAuto);
+    arl->addWidget(m_probeState, 1);
+    autoBody->addWidget(autoRow);
+
+    // 认领链接区：只有检测到未认领时才显示
+    m_claimLabel = new QLabel(autoCard);
+    m_claimLabel->setWordWrap(true);
+    m_claimLabel->setVisible(false);
+    m_claimLabel->setText(QStringLiteral(
+        "这台服务器还没认领。先去下面这个地址认领，认领完点「我认领好了」："));
+    autoBody->addWidget(m_claimLabel);
+
+    auto* claimRow = new QWidget(autoCard);
+    auto* crl = new QHBoxLayout(claimRow);
+    crl->setContentsMargins(0, 0, 0, 0);
+    m_claimUrl = new QLineEdit(claimRow);
+    m_claimUrl->setReadOnly(true);
+    m_claimUrl->setVisible(false);
+    m_btnCopyClaim = new QPushButton(QStringLiteral("复制链接"), claimRow);
+    m_btnOpenClaim = new QPushButton(QStringLiteral("用浏览器打开"), claimRow);
+    m_btnRecheck = new QPushButton(QStringLiteral("我认领好了"), claimRow);
+    m_btnCopyClaim->setVisible(false);
+    m_btnOpenClaim->setVisible(false);
+    m_btnRecheck->setVisible(false);
+    crl->addWidget(m_claimUrl, 1);
+    crl->addWidget(m_btnCopyClaim);
+    crl->addWidget(m_btnOpenClaim);
+    crl->addWidget(m_btnRecheck);
+    autoBody->addWidget(claimRow);
+
+    v->addWidget(autoCard);
+
+    connect(m_btnAuto, &QPushButton::clicked, this, &ServerPage::doAutoDetect);
+    connect(m_btnRecheck, &QPushButton::clicked, this, [this]() {
+        // 认领完再探一次：这次应该没有 claim_url 了，探完自动部署
+        m_autoDeployAfterProbe = true;
+        doAutoDetect();
+    });
+    connect(m_btnCopyClaim, &QPushButton::clicked, this, [this]() {
+        const QString u = m_claimUrl->text().trimmed();
+        if (u.isEmpty()) return;
+        QGuiApplication::clipboard()->setText(u);
+        toast(QStringLiteral("链接已复制"), false);
+    });
+    connect(m_btnOpenClaim, &QPushButton::clicked, this, [this]() {
+        const QString u = m_claimUrl->text().trimmed();
+        if (u.isEmpty()) return;
+        QDesktopServices::openUrl(QUrl(u));
+    });
+
+    // ---- 手动部署 ----
     QVBoxLayout* body = nullptr;
     QWidget* card = makeCard(
-        QStringLiteral("一键部署"),
+        QStringLiteral("手动部署"),
         QStringLiteral("会检查服务器环境、装缺的依赖、把程序传上去、注册成开机自启的服务"),
         &body);
 
@@ -492,6 +623,30 @@ void ServerPage::doTestConnection() {
     appendLog(QStringLiteral("测试 SSH：%1:%2").arg(target()).arg(sshPort()));
 
     m_ssh->run(target(), QStringLiteral("echo OK && uname -a"), sshPort(), identity());
+}
+
+// ---------------------------------------------------------------- 自动获取服务器
+
+void ServerPage::doAutoDetect() {
+    if (m_probe->busy()) {
+        toast(QStringLiteral("探测还在跑，稍等"), true);
+        return;
+    }
+
+    // 第一次点「自动获取」时，默认把主机填成 dev.new（Railway 免费机的固定入口）。
+    // 用户自己填了别的地址就按他填的来。
+    QString host = m_host->text().trimmed();
+    if (host.isEmpty()) {
+        host = QStringLiteral("dev.new");
+        m_host->setText(host);
+    }
+
+    setBusy(true, QStringLiteral("自动获取服务器"));
+    m_btnAuto->setEnabled(false);
+    m_probeState->setText(QStringLiteral("开始探测…"));
+    appendLog(QStringLiteral("=== 自动获取服务器（%1）===").arg(host));
+
+    m_probe->start(host, sshPort());
 }
 
 // ---------------------------------------------------------------- 部署
