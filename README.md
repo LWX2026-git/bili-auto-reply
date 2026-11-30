@@ -26,14 +26,17 @@
 
 ## 下载
 
-到 [Releases](../../releases) 页面下载最新版：
+两个平台都有，内容一样，挑你顺手的一个：
+
+- **GitHub**：[Releases](https://github.com/LWX2026-git/bili-auto-reply/releases) （推荐，访问快）
+- **Gitee**：[Releases](https://gitee.com/lwx_222/bili-auto-reply/releases)
 
 | 文件 | 说明 |
 |---|---|
 | `BigFishAutoReply-Setup-x.y.z.exe` | **推荐**。安装包，带环境自检，缺 OpenSSH 会自动装 |
 | `BigFishAutoReply-x.y.z-portable.zip` | 免安装版，解压就能跑 |
 | `BigFishAutoReply-x.y.z-linux.tar.gz` | 服务器版，Linux 守护进程 + 全部依赖库 |
-| `Source code (zip)` | 对应版本的源码 |
+| `BigFishAutoReply-x.y.z-source.zip` | 源码包 |
 
 ---
 
