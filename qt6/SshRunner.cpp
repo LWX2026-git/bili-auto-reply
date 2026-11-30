@@ -44,6 +44,24 @@ bool SshRunner::sshAvailable() {
     return !sshPath().isEmpty();
 }
 
+QString SshRunner::scpPath() {
+    // scp 跟 ssh 在同一个目录：内置包、PATH、系统目录三处顺序一致
+    const QString ssh = sshPath();
+    if (ssh.isEmpty()) return QString();
+
+    QString scp = ssh;
+    if (scp.endsWith(QStringLiteral("ssh.exe"))) {
+        scp.chop(7);
+        scp += QStringLiteral("scp.exe");
+    } else if (scp.endsWith(QStringLiteral("ssh"))) {
+        scp.chop(3);
+        scp += QStringLiteral("scp");
+    } else {
+        return QString();
+    }
+    return QFileInfo::exists(scp) ? scp : QString();
+}
+
 // ---------------------------------------------------------------- 参数
 
 QStringList SshRunner::sshBaseArgs(const QString& target, quint16 port,

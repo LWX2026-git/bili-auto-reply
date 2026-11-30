@@ -16,6 +16,8 @@
 #include <QJsonObject>
 #include <QJsonArray>
 
+#include <functional>
+
 class QLineEdit;
 class QSpinBox;
 class QPushButton;
@@ -74,6 +76,18 @@ private:
 
     void appendLog(const QString& text, bool error = false);
     void setBusy(bool busy, const QString& what = QString());
+
+    // 跑一条 SSH 命令，结束回调一次然后自动断开。
+    //
+    // 必须用这个而不是直接 connect(m_ssh, &SshRunner::finished, ...)：
+    // connect 写在成员函数里会随每次调用累积一条新连接，回调里再发命令时
+    // 所有历史连接一起触发，次数指数级增长（实测部署一次会重复十几轮）。
+    void runSshOnce(const QString& remoteCmd,
+                    std::function<void(int code, const QString& out)> onDone);
+
+    // 上传文件，结束回调一次然后自动断开
+    void uploadOnce(const QString& localPath, const QString& remotePath,
+                    std::function<void(int code, const QString& out)> onDone);
 
     // 从界面读连接参数
     QString target() const;
@@ -139,4 +153,6 @@ private:
     bool m_onServer = false;
     // 探测完判定为「已认领」时，接着自动部署
     bool m_autoDeployAfterProbe = false;
+    // 部署进行中，防重入（用户连点会叠出多轮部署）
+    bool m_deploying = false;
 };

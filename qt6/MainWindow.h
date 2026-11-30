@@ -79,5 +79,8 @@ private:
     QString m_lastNotified;
 
     bool   m_dragging = false;
-    QPoint m_dragStart;
+    // 拖动基准：按下瞬间的窗口位置与鼠标全局坐标。
+    // 用「基准 + 位移」算新位置，避免每帧重算偏移导致的累积抖动。
+    QPoint m_dragWinPos;
+    QPoint m_dragMousePos;
 };

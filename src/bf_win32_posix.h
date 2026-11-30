@@ -263,6 +263,9 @@ inline DWORD& LastErrorRef() {
 // 把 Windows 风格的反斜杠统一成正斜杠。
 // 上层代码（bf_core/bf_bili/bf_report）在 Windows 上习惯用 '\\' 拼路径，
 // 到了 Linux 必须归一，否则会创建出名字里带反斜杠的文件（data\logs）。
+//
+// 注意：本函数只在非 Windows 分支编译（见文件顶部 #ifdef _WIN32），
+// Windows 上路径本来就是反斜杠，不需要归一。
 inline std::string ToPosix(const std::string& p) {
     std::string s = p;
     for (auto& c : s) if (c == '\\') c = '/';

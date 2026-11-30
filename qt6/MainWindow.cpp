@@ -400,11 +400,34 @@ void MainWindow::showToast(const QString& msg, bool error) {
 }
 
 // ---------------------------------------------------------------- 无边框拖动
+//
+// 拖动乱跳的三个原因，都修在这里：
+//
+//   1. 用 frameGeometry() 算偏移。无边框窗口上 frameGeometry() 和 geometry()
+//      不一定相等（Windows 会算进不可见的调整边框），偏移量本身就算错了，
+//      一按下窗口就跳一下。
+//   2. 每帧都用「当前鼠标全局坐标 - 固定偏移」重算窗口位置。鼠标事件是离散
+//      到达的，一旦某帧坐标有抖动（高分屏 DPI 缩放、跨屏切换），误差会累积
+//      成可见的跳动。
+//   3. 只判断了 y < 44 就允许拖动，没排除标题栏上的按钮。在按钮上按下拖动
+//      会和按钮的点击打架。
+//
+// 现在改成：按下时记下「窗口左上角」和「鼠标全局坐标」这一对基准点，
+// 之后每帧都用 (基准窗口位置 + 鼠标位移) 算，误差不累积；
+// 同时用 childAt() 排除按钮等交互控件。
 
 void MainWindow::mousePressEvent(QMouseEvent* e) {
     if (e->button() == Qt::LeftButton && e->pos().y() < 44) {
+        // 点在按钮/输入框上就交给它自己处理，不要抢来拖窗口
+        QWidget* hit = childAt(e->pos());
+        if (hit && hit != this && hit->inherits("QPushButton")) {
+            QMainWindow::mousePressEvent(e);
+            return;
+        }
         m_dragging = true;
-        m_dragStart = e->globalPosition().toPoint() - frameGeometry().topLeft();
+        // 基准：窗口当前左上角 + 鼠标当前全局坐标
+        m_dragWinPos = pos();
+        m_dragMousePos = e->globalPosition().toPoint();
         e->accept();
         return;
     }
@@ -413,7 +436,9 @@ void MainWindow::mousePressEvent(QMouseEvent* e) {
 
 void MainWindow::mouseMoveEvent(QMouseEvent* e) {
     if (m_dragging && (e->buttons() & Qt::LeftButton)) {
-        move(e->globalPosition().toPoint() - m_dragStart);
+        // 用相对位移，不用「当前坐标 - 固定偏移」：后者会把每帧的抖动累加进去
+        const QPoint delta = e->globalPosition().toPoint() - m_dragMousePos;
+        move(m_dragWinPos + delta);
         e->accept();
         return;
     }

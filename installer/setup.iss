@@ -13,7 +13,7 @@
 
 #define AppName        "BigFish Auto Reply"
 #define AppNameCN      "大肥鱼消息自动回复"
-#define AppVersion     "0.1.2"
+#define AppVersion     "0.1.3"
 #define AppPublisher   "刘文轩"
 #define AppExeName     "BigFishReply.exe"
 #define AppId          "{{8F3A2C71-4D5E-4B9A-9C21-7E6B5A1D3F08}"
@@ -147,8 +147,11 @@ Filename: "{cmd}"; Parameters: "/c reg delete ""HKCU\Software\Microsoft\Windows\
     Flags: runhidden; RunOnceId: "DelAutostart"
 
 [UninstallDelete]
+; 只清理一次性的诊断日志。
+; data\memory 是聊天记忆、data\sensitive.json 是凭证，属于用户数据，
+; 不能在这里无条件删 —— 静默卸载会连问都不问就清空。
+; 这些改由 [Code] 里的 CurUninstallStepChanged 按用户选择处理。
 Type: filesandordirs; Name: "{app}\data\logs"
-Type: filesandordirs; Name: "{app}\data\memory"
 Type: files;          Name: "{app}\data\boot.log"
 
 [Code]
@@ -238,6 +241,7 @@ end;
 // 卸载时问一下要不要保留 data（登录凭证、聊天记忆）
 // 注意：静默卸载（/VERYSILENT）不能弹框，否则会永久卡住。
 // 这种情况直接按「保留」处理 —— 宁可留一份数据，也不能删了用户的东西。
+// logs 和 boot.log 属于一次性诊断产物，由 [UninstallDelete] 无条件清掉。
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   DataDir: String;
@@ -246,8 +250,8 @@ begin
     DataDir := ExpandConstant('{app}\data');
     if DirExists(DataDir) and not UninstallSilent then begin
       if MsgBox('是否保留 data 目录？' + #13#10#13#10 +
-                '里面有登录凭证、聊天记忆和日志。' + #13#10 +
-                '保留可以下次接着用，删除则彻底清空。',
+                '里面有登录凭证、聊天记忆。' + #13#10 +
+                '保留可以下次接着用，删除则彻底清空。', 
                 mbConfirmation, MB_YESNO) = IDNO then
       begin
         DelTree(DataDir, True, True, True);

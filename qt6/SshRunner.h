@@ -24,6 +24,8 @@ public:
     // OpenSSH 是否可用
     static bool sshAvailable();
     static QString sshPath();
+    // scp 跟 ssh 同目录；内置包里两个都带
+    static QString scpPath();
 
     // ---- 单条命令 ----
     // target 形如 "user@host" 或 ssh config 里的别名

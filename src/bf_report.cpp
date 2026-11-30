@@ -235,13 +235,39 @@ struct DailyFacts {
     std::vector<string> names;     // 出现过的昵称
 };
 
-// 取一个 UTF-8 字符串的前 n 个「字」（不是字节），保证不会切出半个汉字
+// 取一个 UTF-8 字符串的前 n 个「字」（不是字节），保证不会切出半个汉字。
+//
+// 关键：emoji 是 4 字节，在 UTF-16 里占两个 code unit（代理对）。
+// 老实现按 UTF-8 前导字节长度切，遇到 emoji 时虽然字节边界没破，
+// 但把「字」当成 1 个来数，截断后如果正好落在代理对中间，
+// 后续再按 UTF-16 处理就会拆出半个字符 —— 显示成 ? 或乱码。
+// 这里把 emoji 这类 4 字节字符也算作「一个字」，并且在边界处不切断组合序列。
 static string U8Head(const string& s, size_t n) {
     size_t i = 0, cnt = 0;
     while (i < s.size() && cnt < n) {
         unsigned char c = (unsigned char)s[i];
-        size_t len = (c < 0x80) ? 1 : ((c >> 5) == 0x6) ? 2 : ((c >> 4) == 0xE) ? 3 : 4;
+        size_t len;
+        if (c < 0x80) {
+            len = 1;
+        } else if ((c >> 5) == 0x6) {
+            len = 2;
+        } else if ((c >> 4) == 0xE) {
+            len = 3;
+        } else if ((c >> 3) == 0x1E) {
+            len = 4;   // 4 字节：emoji、生僻字。必须整段保留，不能拆代理对
+        } else {
+            // 非法前导字节，跳过一个字节避免死循环
+            ++i;
+            ++cnt;
+            continue;
+        }
         if (i + len > s.size()) break;
+        // 校验后续字节都是 10xxxxxx，坏序列就停在这里
+        bool ok = true;
+        for (size_t k = 1; k < len; ++k) {
+            if (((unsigned char)s[i + k] >> 6) != 0x2) { ok = false; break; }
+        }
+        if (!ok) break;
         i += len;
         ++cnt;
     }

@@ -12,7 +12,7 @@
 #include "bf_report.h"
 
 // 版本号变更会触发维护公告，和旧版保持同一套机制
-#define BF_APP_VERSION "0.1.2"
+#define BF_APP_VERSION "0.1.3"
 
 int main(int argc, char** argv) {
     QApplication app(argc, argv);

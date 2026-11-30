@@ -649,6 +649,26 @@ void ServerPage::doAutoDetect() {
     m_probe->start(host, sshPort());
 }
 
+// ---------------------------------------------------------------- 一次性 SSH 回调
+
+void ServerPage::runSshOnce(const QString& remoteCmd,
+                            std::function<void(int, const QString&)> onDone) {
+    // SingleShotConnection：信号发出一次后自动断开，不会留连接在对象上。
+    // 用 QMetaObject::Connection 手动断开也行，但单发连接更难写错。
+    connect(m_ssh, &SshRunner::finished, this,
+            [onDone](int code, const QString& out) { onDone(code, out); },
+            Qt::SingleShotConnection);
+    m_ssh->run(target(), remoteCmd, sshPort(), identity());
+}
+
+void ServerPage::uploadOnce(const QString& localPath, const QString& remotePath,
+                            std::function<void(int, const QString&)> onDone) {
+    connect(m_ssh, &SshRunner::finished, this,
+            [onDone](int code, const QString& out) { onDone(code, out); },
+            Qt::SingleShotConnection);
+    m_ssh->upload(target(), localPath, remotePath, sshPort(), identity());
+}
+
 // ---------------------------------------------------------------- 部署
 
 void ServerPage::doCheckEnv() {
@@ -686,6 +706,11 @@ void ServerPage::doCheckEnv() {
 }
 
 void ServerPage::doDeploy() {
+    // 防重入：部署是异步多步流程，连点会叠出多轮
+    if (m_deploying) {
+        toast(QStringLiteral("部署正在进行，稍等"), true);
+        return;
+    }
     if (target().isEmpty()) {
         toast(QStringLiteral("先填服务器地址"), true);
         return;
@@ -713,6 +738,7 @@ void ServerPage::doDeploy() {
     }
 
     setBusy(true, QStringLiteral("部署"));
+    m_deploying = true;
     appendLog(QStringLiteral("=== 开始部署到 %1 ===").arg(dir));
 
     // 令牌：没填就生成一个
@@ -736,6 +762,7 @@ void ServerPage::doDeploy() {
     tar.start(QStringLiteral("tar"),
               {QStringLiteral("-czf"), tmpTar, QStringLiteral(".")});
     if (!tar.waitForFinished(120000) || tar.exitCode() != 0) {
+        m_deploying = false;
         setBusy(false);
         appendLog(QStringLiteral("打包失败：") + QString::fromUtf8(tar.readAllStandardError()), true);
         toast(QStringLiteral("打包本地文件失败"), true);
@@ -746,16 +773,17 @@ void ServerPage::doDeploy() {
     // 传上去
     const QString remoteTar = QStringLiteral("/tmp/bigfish-linux.tar.gz");
     appendLog(QStringLiteral("上传到服务器…"));
-    connect(m_ssh, &SshRunner::finished, this,
-            [this, dir, token, remoteTar](int code, const QString&) {
-                if (code != 0) {
-                    setBusy(false);
-                    toast(QStringLiteral("上传失败，看下面的日志"), true);
-                    return;
-                }
-                appendLog(QStringLiteral("上传完成，开始安装…"));
 
-                const QString script = QStringLiteral(
+    uploadOnce(tmpTar, remoteTar, [this, dir, token, remoteTar](int code, const QString&) {
+        if (code != 0) {
+            m_deploying = false;
+            setBusy(false);
+            toast(QStringLiteral("上传失败，看下面的日志"), true);
+            return;
+        }
+        appendLog(QStringLiteral("上传完成，开始安装…"));
+
+        const QString script = QStringLiteral(
                     "set -e\n"
                     "DIR='%1'\n"
                     "PORT='%3'\n"
@@ -774,9 +802,27 @@ void ServerPage::doDeploy() {
                     "  \"dryRun\": false\\n}\\n' > \"$DIR/data/config.json\"\n"
                     "  echo '已生成默认配置'\n"
                     "fi\n"
-                    // 先停掉可能在跑的老版本
+                    // 先停掉可能在跑的老版本。
+                    // 只 sleep 1 秒不够：旧进程收到 SIGTERM 后要收尾，
+                    // 端口没释放新进程就 bind 失败（Address already in use）。
+                    // 这里最多等 10 秒，等到端口真的空出来为止。
                     "pkill -f \"$DIR/bin/bfd\" 2>/dev/null || true\n"
-                    "sleep 1\n"
+                    "for i in $(seq 1 20); do\n"
+                    "  if command -v ss >/dev/null 2>&1; then\n"
+                    "    ss -lnt 2>/dev/null | grep -q \":$PORT \" || break\n"
+                    "  elif command -v netstat >/dev/null 2>&1; then\n"
+                    "    netstat -lnt 2>/dev/null | grep -q \":$PORT \" || break\n"
+                    "  else\n"
+                    "    sleep 1; break\n"
+                    "  fi\n"
+                    "  sleep 0.5\n"
+                    "done\n"
+                    // 兜底：还占着就强杀
+                    "if command -v ss >/dev/null 2>&1 && ss -lnt 2>/dev/null | grep -q \":$PORT \"; then\n"
+                    "  echo '端口仍被占用，强制清理'\n"
+                    "  pkill -9 -f \"$DIR/bin/bfd\" 2>/dev/null || true\n"
+                    "  sleep 2\n"
+                    "fi\n"
                     // 起新版本。nohup + setsid 让它脱离 SSH 会话，断开也不死
                     "cd \"$DIR\"\n"
                     "if command -v setsid >/dev/null 2>&1; then\n"
@@ -801,10 +847,19 @@ void ServerPage::doDeploy() {
                                      : m_remotePort->text().trimmed(),
                          token);
 
-                m_ssh->run(target(), script, sshPort(), identity());
+                runSshOnce(script, [this](int c2, const QString& out2) {
+                    m_deploying = false;
+                    setBusy(false);
+                    if (c2 != 0) {
+                        appendLog(QStringLiteral("部署失败（退出码 %1）").arg(c2), true);
+                        toast(QStringLiteral("部署失败，看下面的日志"), true);
+                    } else {
+                        appendLog(QStringLiteral("部署完成"));
+                        toast(QStringLiteral("部署完成"), false);
+                    }
+                    Q_UNUSED(out2)
+                });
             });
-
-    m_ssh->upload(target(), tmpTar, remoteTar, sshPort(), identity());
 }
 
 // ---------------------------------------------------------------- 切换
@@ -876,114 +931,106 @@ void ServerPage::doPullData() {
     const QString dir = m_installDir->text().trimmed();
     const QString localData = Bridge::instance().dataDir();
     const QString tmpDir = QDir::temp().absoluteFilePath(QStringLiteral("bigfish-pull"));
+    const QString tmpTar = QDir(tmpDir).absoluteFilePath(QStringLiteral("bigfish-data.tar.gz"));
 
     QDir().mkpath(tmpDir);
+    QFile::remove(tmpTar);
 
-    // 拉配置和记忆
-    const QString cmd = QStringLiteral(
+    // 第一步：服务器上打包。用一次性回调，不会像原来那样累积信号连接。
+    const QString packCmd = QStringLiteral(
         "cd '%1/data' 2>/dev/null || exit 1\n"
         "tar -czf /tmp/bigfish-data.tar.gz config.json memory 2>/dev/null\n"
         "echo '打包完成'\n").arg(dir);
 
-    connect(m_ssh, &SshRunner::finished, this,
-            [this, tmpDir, localData](int code, const QString&) {
-                if (code != 0) {
-                    setBusy(false);
-                    toast(QStringLiteral("服务器上打包失败"), true);
-                    return;
-                }
-                appendLog(QStringLiteral("服务器已打包，开始下载…"));
+    runSshOnce(packCmd, [this, tmpDir, tmpTar, localData](int code, const QString&) {
+        if (code != 0) {
+            setBusy(false);
+            toast(QStringLiteral("服务器上打包失败"), true);
+            return;
+        }
+        appendLog(QStringLiteral("服务器已打包，开始下载…"));
 
-                // scp 拉回来
-                connect(m_ssh, &SshRunner::finished, this,
-                        [this, tmpDir, localData](int c2, const QString&) {
-                            setBusy(false);
-                            if (c2 != 0) {
-                                toast(QStringLiteral("下载失败"), true);
-                                return;
-                            }
-                            appendLog(QStringLiteral("下载完成：%1").arg(tmpDir));
+        // 第二步：scp 拉回来。这是同步的，等它结束再继续。
+        QString scp = SshRunner::scpPath();
+        if (scp.isEmpty()) {
+            setBusy(false);
+            appendLog(QStringLiteral("找不到 scp"), true);
+            toast(QStringLiteral("找不到 scp，请检查 OpenSSH"), true);
+            return;
+        }
 
-                            // 冲突检查：本地和远程都有记忆文件就停下来问
-                            QProcess chk;
-                            chk.start(QStringLiteral("tar"),
-                                      {QStringLiteral("-tzf"),
-                                       QDir(tmpDir).absoluteFilePath(
-                                           QStringLiteral("bigfish-data.tar.gz"))});
-                            chk.waitForFinished(30000);
-                            const QStringList files =
-                                QString::fromUtf8(chk.readAllStandardOutput())
-                                    .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
+        QStringList args;
+        args << QStringLiteral("-o") << QStringLiteral("BatchMode=yes")
+             << QStringLiteral("-o") << QStringLiteral("StrictHostKeyChecking=accept-new");
+        if (sshPort() != 22) {
+            args << QStringLiteral("-P") << QString::number(sshPort());
+        }
+        if (!identity().isEmpty()) {
+            args << QStringLiteral("-i") << identity();
+        }
+        args << QStringLiteral("%1:/tmp/bigfish-data.tar.gz").arg(target());
+        args << tmpDir;
 
-                            QStringList conflicts;
-                            for (const QString& f : files) {
-                                if (!f.contains(QStringLiteral("memory/"))) continue;
-                                if (QFileInfo::exists(
-                                        QDir(localData).absoluteFilePath(f))) {
-                                    conflicts << f;
-                                }
-                            }
+        QProcess dl;
+        dl.start(scp, args);
+        if (!dl.waitForFinished(180000) || dl.exitCode() != 0) {
+            setBusy(false);
+            appendLog(QStringLiteral("下载失败：%1")
+                          .arg(QString::fromUtf8(dl.readAllStandardError()).trimmed()),
+                      true);
+            toast(QStringLiteral("下载失败"), true);
+            return;
+        }
+        setBusy(false);
+        appendLog(QStringLiteral("下载完成：%1").arg(tmpTar));
 
-                            if (!conflicts.isEmpty()) {
-                                const auto ret = QMessageBox::question(
-                                    this, QStringLiteral("发现冲突"),
-                                    QStringLiteral("有 %1 个记忆文件两边都改过：\n\n%2\n\n"
-                                                   "「是」= 用服务器的覆盖本机\n"
-                                                   "「否」= 取消，什么也不改")
-                                        .arg(conflicts.size())
-                                        .arg(conflicts.mid(0, 10).join(QLatin1Char('\n'))),
-                                    QMessageBox::Yes | QMessageBox::No,
-                                    QMessageBox::No);
-                                if (ret != QMessageBox::Yes) {
-                                    appendLog(QStringLiteral("用户取消，未覆盖任何文件"));
-                                    toast(QStringLiteral("已取消，没动你的文件"), false);
-                                    return;
-                                }
-                                appendLog(QStringLiteral("用户确认用服务器版本覆盖"));
-                            }
+        // 第三步：冲突检查。两边都改过的记忆文件不静默覆盖。
+        QProcess chk;
+        chk.start(QStringLiteral("tar"), {QStringLiteral("-tzf"), tmpTar});
+        chk.waitForFinished(30000);
+        const QStringList files =
+            QString::fromUtf8(chk.readAllStandardOutput())
+                .split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 
-                            // 解压到本地数据目录
-                            QProcess ex;
-                            ex.setWorkingDirectory(localData);
-                            ex.start(QStringLiteral("tar"),
-                                     {QStringLiteral("-xzf"),
-                                      QDir(tmpDir).absoluteFilePath(
-                                          QStringLiteral("bigfish-data.tar.gz"))});
-                            ex.waitForFinished(60000);
-                            if (ex.exitCode() == 0) {
-                                appendLog(QStringLiteral("已解压到 %1").arg(localData));
-                                toast(QStringLiteral("拉取完成，重启程序生效"), false);
-                            } else {
-                                appendLog(QStringLiteral("解压失败：") +
-                                              QString::fromUtf8(ex.readAllStandardError()),
-                                          true);
-                                toast(QStringLiteral("解压失败"), true);
-                            }
-                        });
+        QStringList conflicts;
+        for (const QString& f : files) {
+            if (!f.contains(QStringLiteral("memory/"))) continue;
+            if (QFileInfo::exists(QDir(localData).absoluteFilePath(f))) {
+                conflicts << f;
+            }
+        }
 
-                // 用 scp 下载
-                QString scp = SshRunner::sshPath();
-                scp.replace(QStringLiteral("ssh.exe"), QStringLiteral("scp.exe"));
-                if (scp.endsWith(QStringLiteral("/ssh"))) {
-                    scp.chop(3);
-                    scp += QStringLiteral("scp");
-                }
-                QProcess* dl = new QProcess(this);
-                QStringList args;
-                args << QStringLiteral("-o") << QStringLiteral("BatchMode=yes");
-                if (sshPort() != 22) args << QStringLiteral("-P") << QString::number(sshPort());
-                if (!identity().isEmpty()) {
-                    args << QStringLiteral("-i") << identity();
-                }
-                args << QStringLiteral("%1:/tmp/bigfish-data.tar.gz").arg(target());
-                args << tmpDir;
-                dl->start(scp, args);
-                dl->waitForFinished(120000);
-                appendLog(QStringLiteral("scp 退出码 %1").arg(dl->exitCode()));
-                dl->deleteLater();
-            });
+        if (!conflicts.isEmpty()) {
+            const auto ret = QMessageBox::question(
+                this, QStringLiteral("发现冲突"),
+                QStringLiteral("有 %1 个记忆文件两边都改过：\n\n%2\n\n"
+                               "「是」= 用服务器的覆盖本机\n"
+                               "「否」= 取消，什么也不改")
+                    .arg(conflicts.size())
+                    .arg(conflicts.mid(0, 10).join(QLatin1Char('\n'))),
+                QMessageBox::Yes | QMessageBox::No, QMessageBox::No);
+            if (ret != QMessageBox::Yes) {
+                appendLog(QStringLiteral("用户取消，未覆盖任何文件"));
+                toast(QStringLiteral("已取消，没动你的文件"), false);
+                return;
+            }
+            appendLog(QStringLiteral("用户确认用服务器版本覆盖"));
+        }
 
-    m_ssh->run(target(), cmd, sshPort(), identity());
+        // 第四步：解压到本地数据目录
+        QProcess ex;
+        ex.setWorkingDirectory(localData);
+        ex.start(QStringLiteral("tar"), {QStringLiteral("-xzf"), tmpTar});
+        if (!ex.waitForFinished(60000) || ex.exitCode() != 0) {
+            appendLog(QStringLiteral("解压失败：") +
+                          QString::fromUtf8(ex.readAllStandardError()),
+                      true);
+            toast(QStringLiteral("解压失败"), true);
+            return;
+        }
+        appendLog(QStringLiteral("已解压到 %1").arg(localData));
+        toast(QStringLiteral("拉取完成，重启程序生效"), false);
+    });
 }
 
 void ServerPage::doPushData() {
@@ -1023,22 +1070,27 @@ void ServerPage::doPushData() {
     const QString dir = m_installDir->text().trimmed();
     const QString remoteTar = QStringLiteral("/tmp/bigfish-push.tar.gz");
 
-    connect(m_ssh, &SshRunner::finished, this,
-            [this, dir, remoteTar](int code, const QString&) {
-                if (code != 0) {
-                    setBusy(false);
-                    toast(QStringLiteral("上传失败"), true);
-                    return;
-                }
-                const QString cmd = QStringLiteral(
-                    "cd '%1/data' && tar -xzf %2 && echo '已解压'").arg(dir, remoteTar);
-                m_ssh->run(target(), cmd, sshPort(), identity());
-                setBusy(false);
-                toast(QStringLiteral("推送完成"), false);
-                appendLog(QStringLiteral("推送完成"));
-            });
-
-    m_ssh->upload(target(), tmpTar, remoteTar, sshPort(), identity());
+    uploadOnce(tmpTar, remoteTar, [this, dir, remoteTar](int code, const QString&) {
+        if (code != 0) {
+            setBusy(false);
+            toast(QStringLiteral("上传失败"), true);
+            return;
+        }
+        // 解压成功才算推送完成 —— 原来先弹「推送完成」再执行解压，
+        // 解压失败也显示成功，是假的。
+        const QString cmd = QStringLiteral(
+            "cd '%1/data' && tar -xzf %2 && echo '已解压'").arg(dir, remoteTar);
+        runSshOnce(cmd, [this](int c2, const QString&) {
+            setBusy(false);
+            if (c2 != 0) {
+                appendLog(QStringLiteral("服务器解压失败"), true);
+                toast(QStringLiteral("推送失败：服务器解压出错"), true);
+                return;
+            }
+            appendLog(QStringLiteral("推送完成"));
+            toast(QStringLiteral("推送完成"), false);
+        });
+    });
 }
 
 void ServerPage::doLoadRemoteLogs() {

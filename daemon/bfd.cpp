@@ -48,7 +48,7 @@
 
 // ---------------------------------------------------------------- 版本
 
-#define BFD_VERSION "0.1.2"
+#define BFD_VERSION "0.1.3"
 
 // ---------------------------------------------------------------- 全局
 
@@ -504,6 +504,21 @@ int main(int argc, char** argv) {
     signal(SIGTERM, OnSignal);
 
     // ---- 启动引擎 ----
+    //
+    // 用一个 RAII 守卫管收尾。原来是在 main 末尾手工调 bf_engine_stop()，
+    // 但中间任何一条 return（端口被占、listen 失败等）都会跳过它，
+    // 引擎线程仍是 joinable，进程退出时 std::terminate 直接 abort ——
+    // 表现就是「Aborted」而不是干净的退出码。
+    struct EngineGuard {
+        bool active = false;
+        ~EngineGuard() {
+            if (!active) return;
+            char* p = bf_engine_stop();
+            if (p) bf_engine_free(p);
+            bf_report_stop_scheduler();
+        }
+    } engineGuard;
+
     if (autoEngine) {
         char* p = bf_engine_start(OnLog, OnState);
         if (p) {
@@ -511,6 +526,7 @@ int main(int argc, char** argv) {
             bf_engine_free(p);
         }
         bf_report_start_scheduler();
+        engineGuard.active = true;
     }
 
     // ---- 开 HTTP ----
@@ -531,7 +547,15 @@ int main(int argc, char** argv) {
         return 1;
     }
     if (bind(srv, (sockaddr*)&addr, sizeof(addr)) != 0) {
-        Say("ERROR", "端口绑定失败：" + std::to_string(g_port) + "（" + strerror(errno) + "）");
+        const int err = errno;
+        Say("ERROR", "端口绑定失败：" + std::to_string(g_port) + "（" + strerror(err) + "）");
+        if (err == EADDRINUSE) {
+            // 提示怎么排查，比只报「地址已被占用」有用
+            Say("ERROR", "这个端口已被别的进程占用。查一下是谁：");
+            Say("ERROR", "  ss -lntp | grep " + std::to_string(g_port));
+            Say("ERROR", "换端口用 --port，或者先停掉旧实例：");
+            Say("ERROR", "  pkill -f '/bin/bfd'");
+        }
         close(srv);
         return 1;
     }
@@ -558,11 +582,7 @@ int main(int argc, char** argv) {
     // ---- 收尾 ----
     close(srv);
     Say("INFO", "收到停止信号，正在退出");
-    if (autoEngine) {
-        char* p = bf_engine_stop();
-        if (p) bf_engine_free(p);
-        bf_report_stop_scheduler();
-    }
+    // 引擎由 engineGuard 的析构统一停止，这里不再手工调，避免重复 stop
     Say("INFO", "bfd 已停止");
     return 0;
 }
