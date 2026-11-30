@@ -4,7 +4,7 @@
 
 界面是深色主题的 Qt6 桌面程序，开箱即用。
 
-![版本](https://img.shields.io/badge/version-0.1.1-4cc9f0)
+![版本](https://img.shields.io/badge/version-0.1.2-4cc9f0)
 ![协议](https://img.shields.io/badge/license-MIT-green)
 
 ---
